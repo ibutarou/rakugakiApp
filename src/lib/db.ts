@@ -1,0 +1,262 @@
+import crypto from "node:crypto";
+import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
+import { NextResponse } from "next/server";
+import type { Stroke } from "@/types/drawing";
+import type {
+  ApiErrorCode,
+  ApiErrorPayload,
+  DrawingPageRecord,
+  RoomSummary,
+} from "@/types/room";
+
+const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const ROOM_CODE_LENGTH = 6;
+
+export class DatabaseNotConfiguredError extends Error {
+  readonly code = "DB_NOT_CONFIGURED" as const;
+
+  constructor() {
+    super(
+      "データベース（Neon）が未設定のため、共有ルーム機能を利用できません。",
+    );
+    this.name = "DatabaseNotConfiguredError";
+  }
+}
+
+let cachedUrl: string | null = null;
+let cachedSql: NeonQueryFunction<false, false> | null = null;
+let schemaReadyPromise: Promise<void> | null = null;
+
+/**
+ * DATABASE_URL が設定されているかどうかを判定する。
+ */
+export function isDatabaseConfigured(): boolean {
+  const url = process.env.DATABASE_URL?.trim();
+  return Boolean(url && url.length > 0);
+}
+
+/**
+ * Neon HTTP クライアントを遅延生成して返す。
+ * 未設定時は DatabaseNotConfiguredError を投げる。
+ */
+export function getSql(): NeonQueryFunction<false, false> {
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) {
+    throw new DatabaseNotConfiguredError();
+  }
+
+  if (cachedSql && cachedUrl === url) {
+    return cachedSql;
+  }
+
+  cachedUrl = url;
+  cachedSql = neon(url);
+  schemaReadyPromise = null;
+  return cachedSql;
+}
+
+/**
+ * 必要なテーブルとインデックスを初回アクセス時に安全に初期化する。
+ * 失敗時は次回リクエストで再試行できるようキャッシュを破棄する。
+ */
+export async function ensureSchema(): Promise<void> {
+  const sql = getSql();
+
+  if (!schemaReadyPromise) {
+    schemaReadyPromise = (async () => {
+      await sql`
+        CREATE TABLE IF NOT EXISTS rooms (
+          id TEXT PRIMARY KEY,
+          code VARCHAR(12) NOT NULL UNIQUE,
+          name VARCHAR(40) NOT NULL,
+          description VARCHAR(100) NOT NULL DEFAULT '',
+          ttl_hours INTEGER NOT NULL DEFAULT 24 CHECK (ttl_hours BETWEEN 1 AND 168),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS drawing_pages (
+          id TEXT PRIMARY KEY,
+          room_id TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+          author_name VARCHAR(24) NOT NULL,
+          prompt_text VARCHAR(100) NOT NULL,
+          strokes JSONB NOT NULL,
+          stroke_count INTEGER NOT NULL DEFAULT 0,
+          duration_sec INTEGER NOT NULL DEFAULT 20,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          expires_at TIMESTAMPTZ NOT NULL
+        )
+      `;
+
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_rooms_created_at
+          ON rooms (created_at DESC)
+      `;
+
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_drawing_pages_room_active
+          ON drawing_pages (room_id, expires_at DESC, created_at ASC)
+      `;
+
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_drawing_pages_expires_at
+          ON drawing_pages (expires_at)
+      `;
+    })().catch((error) => {
+      schemaReadyPromise = null;
+      throw error;
+    });
+  }
+
+  return schemaReadyPromise;
+}
+
+/**
+ * ルームコードの空白・ハイフンを除去し、大文字へ正規化する。
+ */
+export function normalizeRoomCode(raw: string): string {
+  return raw.trim().replace(/[\s-]+/g, "").toUpperCase();
+}
+
+/**
+ * 共有ルームコードの形式（4〜12桁英数字、予約語 FREE 除外）を検証する。
+ */
+export function isValidRoomCodeFormat(code: string): boolean {
+  return /^[A-Z0-9]{4,12}$/.test(code) && code !== "FREE";
+}
+
+/**
+ * 視認性の高い6桁英数字のルームコードを生成する。
+ */
+export function generateRoomCode(): string {
+  let code = "";
+  while (code.length !== ROOM_CODE_LENGTH || code === "FREE") {
+    let next = "";
+    for (let i = 0; i < ROOM_CODE_LENGTH; i += 1) {
+      next += ROOM_CODE_ALPHABET[crypto.randomInt(ROOM_CODE_ALPHABET.length)];
+    }
+    code = next;
+  }
+  return code;
+}
+
+/**
+ * JSONB から取得した strokes カラムを配列として安全に取り出す。
+ */
+export function parseStrokesColumn(raw: unknown): Stroke[] {
+  if (Array.isArray(raw)) {
+    return raw as Stroke[];
+  }
+  if (typeof raw === "string") {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as Stroke[]) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+export function toIsoString(value: unknown): string {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === "string") {
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : value;
+  }
+  return new Date().toISOString();
+}
+
+export interface RoomRow {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  ttl_hours: number;
+  active_page_count?: number;
+  created_at: string | Date;
+}
+
+export interface DrawingPageRow {
+  id: string;
+  room_id: string;
+  author_name: string;
+  prompt_text: string;
+  strokes: unknown;
+  stroke_count: number;
+  duration_sec: number;
+  created_at: string | Date;
+  expires_at: string | Date;
+}
+
+export function mapRoomRow(row: RoomRow): RoomSummary {
+  return {
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    description: row.description,
+    ttlHours: Number(row.ttl_hours) || 24,
+    activePageCount: Number(row.active_page_count ?? 0) || 0,
+    createdAt: toIsoString(row.created_at),
+  };
+}
+
+export function mapDrawingPageRow(row: DrawingPageRow): DrawingPageRecord {
+  const strokes = parseStrokesColumn(row.strokes);
+  return {
+    id: row.id,
+    roomId: row.room_id,
+    authorName: row.author_name,
+    promptText: row.prompt_text,
+    strokes,
+    strokeCount: Number(row.stroke_count) || strokes.length,
+    durationSec: Number(row.duration_sec) || 20,
+    createdAt: toIsoString(row.created_at),
+    expiresAt: toIsoString(row.expires_at),
+  };
+}
+
+export function jsonApiError(
+  status: number,
+  code: ApiErrorCode,
+  message: string,
+  hint?: string,
+): NextResponse<ApiErrorPayload> {
+  return NextResponse.json(
+    {
+      error: {
+        code,
+        message,
+        ...(hint ? { hint } : {}),
+      },
+    },
+    { status },
+  );
+}
+
+/**
+ * データベース関連の例外を安全な日本語エラーレスポンスへ変換する。
+ * 接続文字列や秘密情報は返却しない。
+ */
+export function toApiErrorResponse(
+  error: unknown,
+): NextResponse<ApiErrorPayload> {
+  if (error instanceof DatabaseNotConfiguredError) {
+    return jsonApiError(
+      503,
+      "DB_NOT_CONFIGURED",
+      error.message,
+      "プロジェクト直下の .env.local に DATABASE_URL を設定し、サーバーを再起動してください（詳細は .env.example と db/schema.sql を参照）。",
+    );
+  }
+
+  console.error("[Neon DB Error]", error);
+  return jsonApiError(
+    503,
+    "DB_ERROR",
+    "データベースへの接続に時間がかかっているか、一時的に失敗しました。",
+    "Neonのコールドスタート中の場合は数秒待ってから再試行してください。.env.local の DATABASE_URL もあわせてご確認ください。",
+  );
+}
