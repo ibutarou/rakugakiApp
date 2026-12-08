@@ -23,7 +23,6 @@ export interface UseDrawingSessionReturn {
   remainingMs: number;
   strokes: Stroke[];
   activeStroke: Stroke | null;
-  startSession: () => void;
   beginStroke: (color: string, sizeRatio: number, point: StrokePoint) => void;
   appendPoint: (point: StrokePoint) => void;
   endStroke: () => void;
@@ -35,7 +34,7 @@ export interface UseDrawingSessionReturn {
 
 /**
  * お絵描きセッションの20秒固定タイマー・状態遷移・ストローク履歴を管理するフック。
- * waiting 状態から描き始めた場合は自動で20秒カウントダウンを開始する。
+ * カウントダウンは1画目のポインターダウン（beginStroke）のみをトリガーに開始する。
  */
 export function useDrawingSession(
   options?: UseDrawingSessionOptions,
@@ -207,7 +206,6 @@ export function useDrawingSession(
     remainingMs,
     strokes,
     activeStroke,
-    startSession,
     beginStroke,
     appendPoint,
     endStroke,

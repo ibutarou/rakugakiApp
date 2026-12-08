@@ -160,7 +160,7 @@ export function HomeScreen() {
               </span>
             </div>
             <p className="mt-0.5 truncate text-xs text-[#736558]">
-              白紙ページでランダムなお題を20秒で描けます（DB不要）
+              白紙ページで今の気分を20秒で自由に描けます（DB不要）
             </p>
           </div>
 

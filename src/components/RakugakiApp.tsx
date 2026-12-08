@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import { BookPageView } from "@/components/BookPageView";
 import { DrawingCanvas } from "@/components/DrawingCanvas";
 import { ResultPanel } from "@/components/ResultPanel";
@@ -10,10 +10,11 @@ import {
   BRUSH_COLORS,
   BRUSH_SIZES,
   FIXED_DURATION_SEC,
+  FREE_DRAWING_PROMPT_TEXT,
 } from "@/constants/drawing";
-import { DEFAULT_PROMPT, pickRandomPrompt } from "@/constants/prompts";
 import { useDrawingSession } from "@/hooks/useDrawingSession";
 import { useStrokePlayback } from "@/hooks/useStrokePlayback";
+import { useTraceImage } from "@/hooks/useTraceImage";
 import { ApiClientError, createRoomPage } from "@/lib/apiClient";
 import {
   rememberMyPageId,
@@ -26,7 +27,6 @@ import {
   formatRemainingTime,
   getAuthorAccentClass,
 } from "@/lib/timeFormat";
-import type { PromptOption } from "@/types/drawing";
 import type { BookPage } from "@/types/member";
 import type { CanvasRoomInfo, DrawingPageRecord } from "@/types/room";
 
@@ -40,25 +40,9 @@ interface RakugakiAppProps {
 
 type PageCursor = { kind: "artwork"; index: number } | { kind: "blank" };
 
-const subscribeNoop = () => () => {};
-const roomPromptCache = new Map<string, PromptOption>();
-
-function getClientInitialPrompt(roomKey: string): PromptOption {
-  const existing = roomPromptCache.get(roomKey);
-  if (existing) return existing;
-
-  const picked = pickRandomPrompt();
-  roomPromptCache.set(roomKey, picked);
-  return picked;
-}
-
-function getServerInitialPrompt(): PromptOption {
-  return DEFAULT_PROMPT;
-}
-
 /**
  * 「絵本の中」の世界観でルーム内を管理するメインコンテナ。
- * 共有ルーム時は既存ページ（p.1〜p.N）と末尾の空き白紙ページ（p.(N+1)）を1つの本として管理する。
+ * 共有ルーム時は先頭の空き白紙ページ（p.1）と既存ページ（p.2〜p.(N+1)）を1つの本として管理する。
  */
 export function RakugakiApp({
   room,
@@ -68,11 +52,8 @@ export function RakugakiApp({
   onPageCreated,
 }: RakugakiAppProps) {
   const isFreeCanvas = room?.isFreeCanvas ?? true;
-  const roomKey = room?.code ?? room?.id ?? "free";
 
-  const [pageCursor, setPageCursor] = useState<PageCursor>(
-    pages.length === 0 ? { kind: "blank" } : { kind: "artwork", index: 0 },
-  );
+  const [pageCursor, setPageCursor] = useState<PageCursor>({ kind: "blank" });
   const [selectedColor, setSelectedColor] = useState<string>(
     BRUSH_COLORS[0].hex,
   );
@@ -92,22 +73,6 @@ export function RakugakiApp({
   } | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
 
-  const initialPrompt = useSyncExternalStore(
-    subscribeNoop,
-    () => getClientInitialPrompt(roomKey),
-    getServerInitialPrompt,
-  );
-  const [rerolledPrompt, setRerolledPrompt] = useState<PromptOption | null>(
-    null,
-  );
-  const currentPrompt = rerolledPrompt ?? initialPrompt;
-
-  useEffect(() => {
-    return () => {
-      roomPromptCache.delete(roomKey);
-    };
-  }, [roomKey]);
-
   const myPageIdSet = useMemo(() => new Set(myPageIds), [myPageIds]);
 
   const bookPages = useMemo<BookPage[]>(() => {
@@ -117,7 +82,7 @@ export function RakugakiApp({
       const isSelf = myPageIdSet.has(record.id);
       return {
         id: record.id,
-        pageNumber: index + 1,
+        pageNumber: index + 2,
         name: record.authorName,
         isSelf,
         accentClass: getAuthorAccentClass(record.authorName, isSelf),
@@ -140,21 +105,16 @@ export function RakugakiApp({
 
   const session = useDrawingSession();
   const playback = useStrokePlayback(session.strokes);
+  const trace = useTraceImage();
 
   const activeSlotIndex =
-    bookPages.length === 0
+    bookPages.length === 0 || pageCursor.kind === "blank"
       ? 0
-      : pageCursor.kind === "blank"
-        ? bookPages.length
-        : Math.min(Math.max(0, pageCursor.index), bookPages.length - 1);
+      : Math.min(Math.max(0, pageCursor.index), bookPages.length - 1) + 1;
 
   const handleChangeAuthorName = (nextName: string) => {
     setDraftAuthorName(nextName);
     setStoredNickname(nextName);
-  };
-
-  const handleRerollPrompt = () => {
-    setRerolledPrompt(pickRandomPrompt(currentPrompt.id));
   };
 
   const handleSelectSlot = (nextIndex: number) => {
@@ -162,24 +122,24 @@ export function RakugakiApp({
 
     const clampedIndex = Math.min(Math.max(0, nextIndex), bookPages.length);
     const wasBlank = bookPages.length === 0 || pageCursor.kind === "blank";
-    const willBeBlank = clampedIndex >= bookPages.length;
+    const willBeBlank = bookPages.length === 0 || clampedIndex === 0;
 
     if (wasBlank && !willBeBlank) {
       playback.stop();
       session.resetSession();
+      trace.clear();
       setSubmitError(null);
     } else if (!wasBlank && willBeBlank) {
       playback.stop();
       session.resetSession();
       setSubmitError(null);
       setNoticeMessage(null);
-      setRerolledPrompt(pickRandomPrompt(currentPrompt.id));
     }
 
     if (willBeBlank) {
       setPageCursor({ kind: "blank" });
     } else {
-      setPageCursor({ kind: "artwork", index: clampedIndex });
+      setPageCursor({ kind: "artwork", index: clampedIndex - 1 });
     }
   };
 
@@ -187,7 +147,6 @@ export function RakugakiApp({
     playback.stop();
     session.resetSession();
     setSubmitError(null);
-    setRerolledPrompt(pickRandomPrompt(currentPrompt.id));
   };
 
   const handleTogglePlayback = () => {
@@ -208,9 +167,10 @@ export function RakugakiApp({
     setSubmitError(null);
 
     try {
+      // 下絵画像はローカル表示専用のため、ストロークデータ等のみを送信する
       const { page } = await createRoomPage(room.code, {
         authorName,
-        promptText: currentPrompt.text,
+        promptText: FREE_DRAWING_PROMPT_TEXT,
         strokes: session.strokes,
         durationSec: FIXED_DURATION_SEC,
       });
@@ -221,7 +181,7 @@ export function RakugakiApp({
 
       playback.stop();
       session.resetSession();
-      setRerolledPrompt(pickRandomPrompt(currentPrompt.id));
+      trace.clear();
       setIsSubmitting(false);
       setNoticeMessage("ページをルームに投稿しました！");
       setPageCursor({ kind: "artwork", index: postedIndex });
@@ -261,7 +221,6 @@ export function RakugakiApp({
           activeStroke: session.activeStroke,
           selectedColor,
           selectedSizeRatio,
-          promptText: currentPrompt.text,
           playbackStatus: playback.status,
           playbackSpeed: playback.speed,
           playbackTimeMs: playback.currentTimeMs,
@@ -269,15 +228,16 @@ export function RakugakiApp({
           authorName,
           isSubmitting,
           submitError,
+          traceImage: trace.image,
+          isTraceImageLoading: trace.isLoading,
+          traceImageError: trace.error,
           getElapsedMs: session.getElapsedMs,
-          onStartSession: session.startSession,
           onBeginStroke: session.beginStroke,
           onAppendPoint: session.appendPoint,
           onEndStroke: session.endStroke,
           onUndo: session.undo,
           onFinishEarly: session.finishEarly,
           onReset: handleReset,
-          onRerollPrompt: handleRerollPrompt,
           onSelectColor: setSelectedColor,
           onSelectSize: setSelectedSizeRatio,
           onTogglePlayback: handleTogglePlayback,
@@ -285,6 +245,8 @@ export function RakugakiApp({
           onSelectSpeed: playback.setSpeed,
           onChangeAuthorName: handleChangeAuthorName,
           onSubmitPage: () => void handleSubmitPage(),
+          onSelectTraceFile: trace.selectFile,
+          onClearTraceImage: trace.clear,
         }}
       />
     );
@@ -296,13 +258,14 @@ export function RakugakiApp({
         phase={session.phase}
         remainingMs={session.remainingMs}
         playbackStatus={playback.status}
-        promptText={currentPrompt.text}
         onFinishEarly={session.finishEarly}
-        onRerollPrompt={
-          session.phase === "waiting" ? handleRerollPrompt : undefined
-        }
         roomName={room?.name ?? "らくがきタイマー"}
         isFreeCanvas
+        hasTraceImage={trace.image !== null}
+        isTraceImageLoading={trace.isLoading}
+        traceImageError={trace.error}
+        onSelectTraceFile={trace.selectFile}
+        onClearTraceImage={trace.clear}
       />
 
       <div className="flex min-h-0 flex-1 items-center justify-center py-2 sm:py-2.5">
@@ -319,12 +282,12 @@ export function RakugakiApp({
           onBeginStroke={session.beginStroke}
           onAppendPoint={session.appendPoint}
           onEndStroke={session.endStroke}
+          traceImage={session.phase === "finished" ? null : trace.image}
         />
       </div>
 
       {session.phase === "finished" ? (
         <ResultPanel
-          promptText={currentPrompt.text}
           strokeCount={session.strokes.length}
           hasAnyStrokes={session.strokes.length > 0}
           playbackStatus={playback.status}
@@ -339,20 +302,15 @@ export function RakugakiApp({
       ) : (
         <div className="mt-auto shrink-0 border-t border-[#E6DDD0] pt-2.5">
           {session.phase === "waiting" && (
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5 text-xs text-[#7A6D60]">
-                <span className="shrink-0 rounded-full bg-[#E9F0E6] px-2 py-0.5 text-[10px] font-bold text-[#4E6E52]">
-                  20秒（固定）
-                </span>
-                <span className="truncate font-medium">描くかボタンで開始</span>
-              </div>
-              <button
-                type="button"
-                onClick={session.startSession}
-                className="shrink-0 rounded-full bg-[#D97757] px-3.5 py-1 text-xs font-bold text-white transition hover:bg-[#C96747] active:scale-95"
-              >
-                描き始める
-              </button>
+            <div className="mb-2 flex items-center gap-1.5 text-xs text-[#7A6D60]">
+              <span className="shrink-0 rounded-full bg-[#E9F0E6] px-2 py-0.5 text-[10px] font-bold text-[#4E6E52]">
+                20秒（固定）
+              </span>
+              <span className="truncate font-medium">
+                {trace.image
+                  ? "下絵をなぞり始めるとタイマー開始"
+                  : "描き始めるとタイマー開始"}
+              </span>
             </div>
           )}
 

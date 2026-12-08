@@ -1,32 +1,39 @@
 "use client";
 
 import Link from "next/link";
+import { TraceImageControls } from "@/components/TraceImageControls";
 import type { PlaybackStatus, SessionPhase } from "@/types/drawing";
 
 interface SessionHeaderProps {
   phase: SessionPhase;
   remainingMs: number;
   playbackStatus: PlaybackStatus;
-  promptText: string;
   onFinishEarly: () => void;
-  onRerollPrompt?: () => void;
   onBackToPages?: () => void;
   roomName?: string;
   isFreeCanvas?: boolean;
   showHomeLink?: boolean;
+  hasTraceImage?: boolean;
+  isTraceImageLoading?: boolean;
+  traceImageError?: string | null;
+  onSelectTraceFile?: (file: File | null) => void;
+  onClearTraceImage?: () => void;
 }
 
 export function SessionHeader({
   phase,
   remainingMs,
   playbackStatus,
-  promptText,
   onFinishEarly,
-  onRerollPrompt,
   onBackToPages,
   roomName = "らくがきタイマー",
   isFreeCanvas = false,
   showHomeLink = true,
+  hasTraceImage = false,
+  isTraceImageLoading = false,
+  traceImageError = null,
+  onSelectTraceFile,
+  onClearTraceImage,
 }: SessionHeaderProps) {
   const remainingSec = Math.ceil(remainingMs / 1000);
   const isUrgent = phase === "drawing" && remainingMs <= 5000;
@@ -143,54 +150,37 @@ export function SessionHeader({
         </div>
       </div>
 
-      {/* 2行目: お題バー（描画開始前のみ再抽選可能） */}
+      {/* 2行目: 下絵コントロール（完了後は状態ラベル） */}
       <div className="mt-1.5 flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span className="shrink-0 rounded-full bg-[#EFE7DA] px-2 py-0.5 text-[10px] font-bold text-[#6E6256]">
-            お題
-          </span>
-          <p
-            className="min-w-0 flex-1 truncate text-xs font-bold text-[#3D352E] sm:text-sm"
-            title={promptText}
-          >
-            {promptText}
-          </p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          {phase === "waiting" && onRerollPrompt ? (
-            <button
-              type="button"
-              onClick={onRerollPrompt}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EFE7DA]/85 px-2.5 py-1 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                className="h-3 w-3"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22" />
-                <path d="m18 2 4 4-4 4" />
-                <path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2" />
-                <path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8" />
-                <path d="m18 14 4 4-4 4" />
-              </svg>
-              別のお題
-            </button>
+        <div className="min-w-0 flex-1">
+          {phase !== "finished" && onSelectTraceFile && onClearTraceImage ? (
+            <TraceImageControls
+              hasTraceImage={hasTraceImage}
+              isLoading={isTraceImageLoading}
+              canSelect={phase === "waiting"}
+              canClear
+              onSelectFile={onSelectTraceFile}
+              onClear={onClearTraceImage}
+            />
           ) : (
-            <span
-              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold sm:hidden ${badgeClass}`}
-            >
-              {badgeLabel}
+            <span className="text-xs font-bold text-[#6E6256]">
+              20秒のらくがき
             </span>
           )}
         </div>
+
+        <span
+          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold sm:hidden ${badgeClass}`}
+        >
+          {badgeLabel}
+        </span>
       </div>
+
+      {traceImageError && phase !== "finished" && (
+        <p role="alert" className="mt-1 text-[11px] font-bold text-[#A54428]">
+          {traceImageError}
+        </p>
+      )}
     </header>
   );
 }

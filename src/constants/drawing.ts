@@ -20,3 +20,9 @@ export const BRUSH_SIZES: BrushSize[] = [
 /** 制限時間は20秒固定 */
 export const FIXED_DURATION_SEC = 20;
 export const DEFAULT_DURATION_SEC = FIXED_DURATION_SEC;
+
+/**
+ * 既存のページ投稿API（promptText 1〜100文字必須）との後方互換用内部値。
+ * 画面上には表示せず、保存リクエスト送信時のみ使用する。
+ */
+export const FREE_DRAWING_PROMPT_TEXT = "いまの落書き";
