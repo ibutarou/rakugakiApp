@@ -1,11 +1,17 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { ApiClientError, createPageReaction } from "@/lib/apiClient";
 import {
+  ApiClientError,
+  createPageReaction,
+  deletePageReaction,
+} from "@/lib/apiClient";
+import {
+  forgetMyPageReactionId,
   getMyPageReactionId,
   rememberMyPageReactionId,
   saveReactionPreset,
+  useMyPageReactions,
   useReactionPresets,
 } from "@/lib/clientStorage";
 import type { Stroke } from "@/types/drawing";
@@ -20,10 +26,12 @@ export interface UsePageReactionsOptions {
   roomCode?: string;
   authorName: string;
   onReactionCreated?: (pageId: string, reaction: PageReactionRecord) => void;
+  onReactionDeleted?: (pageId: string, reactionId: string) => void;
 }
 
 export interface UsePageReactionsReturn {
   presets: ReactionPresetMap;
+  myPageReactions: Record<string, string>;
   isSubmitting: boolean;
   submittingKey: string | null;
   errorMessage: string | null;
@@ -39,6 +47,7 @@ export interface UsePageReactionsReturn {
     presetId: ReactionPresetId,
     strokes: Stroke[],
   ) => Promise<boolean>;
+  deleteReaction: (pageId: string, reactionId: string) => Promise<boolean>;
 }
 
 /**
@@ -48,8 +57,10 @@ export function usePageReactions({
   roomCode,
   authorName,
   onReactionCreated,
+  onReactionDeleted,
 }: UsePageReactionsOptions): UsePageReactionsReturn {
   const presets = useReactionPresets();
+  const myPageReactions = useMyPageReactions();
   const [submittingKey, setSubmittingKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -118,8 +129,46 @@ export function usePageReactions({
     [sendReaction],
   );
 
+  const deleteReaction = useCallback(
+    async (pageId: string, reactionId: string): Promise<boolean> => {
+      if (!roomCode || !reactionId || submittingKey !== null) {
+        return false;
+      }
+
+      const nextKey = `${pageId}:delete:${reactionId}`;
+      setSubmittingKey(nextKey);
+      setErrorMessage(null);
+
+      try {
+        await deletePageReaction(roomCode, pageId, reactionId);
+        forgetMyPageReactionId(pageId);
+        onReactionDeleted?.(pageId, reactionId);
+        setSubmittingKey(null);
+        return true;
+      } catch (err) {
+        if (err instanceof ApiClientError && err.status === 404) {
+          forgetMyPageReactionId(pageId);
+          onReactionDeleted?.(pageId, reactionId);
+          setSubmittingKey(null);
+          return true;
+        }
+        if (err instanceof ApiClientError) {
+          setErrorMessage(err.message);
+        } else {
+          setErrorMessage(
+            "リアクションの削除に失敗しました。時間をおいてお試しください。",
+          );
+        }
+        setSubmittingKey(null);
+        return false;
+      }
+    },
+    [onReactionDeleted, roomCode, submittingKey],
+  );
+
   return {
     presets,
+    myPageReactions,
     isSubmitting: submittingKey !== null,
     submittingKey,
     errorMessage,
@@ -127,5 +176,6 @@ export function usePageReactions({
     savePreset,
     sendReaction,
     saveAndSendPreset,
+    deleteReaction,
   };
 }

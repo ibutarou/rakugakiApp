@@ -1,10 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  BatchPostModal,
+  type BatchRoomPostStatus,
+} from "@/components/BatchPostModal";
 import { BookPageView } from "@/components/BookPageView";
 import { DrawingCanvas } from "@/components/DrawingCanvas";
 import { ResultPanel } from "@/components/ResultPanel";
 import { SessionHeader } from "@/components/SessionHeader";
+import { ShareModal } from "@/components/ShareModal";
 import { Toolbar } from "@/components/Toolbar";
 import {
   BRUSH_COLORS,
@@ -12,20 +17,28 @@ import {
   FIXED_DURATION_SEC,
   FREE_DRAWING_PROMPT_TEXT,
 } from "@/constants/drawing";
+import { DEFAULT_AUTHOR_NAME } from "@/constants/rooms";
 import { useDrawingSession } from "@/hooks/useDrawingSession";
 import { usePageReactions } from "@/hooks/usePageReactions";
 import { useStrokePlayback } from "@/hooks/useStrokePlayback";
 import { useTraceImage } from "@/hooks/useTraceImage";
-import { ApiClientError, createRoomPage } from "@/lib/apiClient";
+import { ApiClientError, createRoomPage, deleteRoomPage } from "@/lib/apiClient";
 import {
+  forgetMyPageId,
+  forgetMyPageReactionId,
+  forgetRoomReadPageId,
+  getLastPostRoomCodes,
+  getRoomReadRecord,
+  markRoomPageAsRead,
+  rememberLastPostRoomCodes,
   rememberMyPageId,
-  setStoredNickname,
   useMyPageIds,
   useStoredNickname,
 } from "@/lib/clientStorage";
+import { resolveInitialPageIndex } from "@/lib/roomReadNavigation";
 import {
+  formatPageDateTime,
   formatPostedAgo,
-  formatRemainingTime,
   getAuthorAccentClass,
 } from "@/lib/timeFormat";
 import type { BookPage } from "@/types/member";
@@ -35,10 +48,19 @@ import type { CanvasRoomInfo, DrawingPageRecord } from "@/types/room";
 interface RakugakiAppProps {
   room?: CanvasRoomInfo;
   pages?: DrawingPageRecord[];
+  totalPageCount?: number;
+  hasMoreOlder?: boolean;
+  initialPageId?: string;
   isRefreshing?: boolean;
+  isLoadingOlder?: boolean;
+  loadOlderError?: string | null;
   onRefreshPages?: () => Promise<void>;
+  onLoadOlderPages?: () => Promise<{ loadedCount: number }>;
   onPageCreated?: (page: DrawingPageRecord) => void;
+  onPageDeleted?: (pageId: string) => void;
+  onLeaveRoom?: () => Promise<void>;
   onReactionCreated?: (pageId: string, reaction: PageReactionRecord) => void;
+  onReactionDeleted?: (pageId: string, reactionId: string) => void;
 }
 
 type PageCursor = { kind: "artwork"; index: number } | { kind: "blank" };
@@ -50,14 +72,34 @@ type PageCursor = { kind: "artwork"; index: number } | { kind: "blank" };
 export function RakugakiApp({
   room,
   pages = [],
+  totalPageCount,
+  hasMoreOlder = false,
+  initialPageId,
   isRefreshing = false,
+  isLoadingOlder = false,
+  loadOlderError = null,
   onRefreshPages,
+  onLoadOlderPages,
   onPageCreated,
+  onPageDeleted,
+  onLeaveRoom,
   onReactionCreated,
+  onReactionDeleted,
 }: RakugakiAppProps) {
   const isFreeCanvas = room?.isFreeCanvas ?? true;
 
-  const [pageCursor, setPageCursor] = useState<PageCursor>({ kind: "blank" });
+  const [pageCursor, setPageCursor] = useState<PageCursor>(() => {
+    if (!isFreeCanvas && pages.length > 0) {
+      const readRecord = room?.code ? getRoomReadRecord(room.code) : null;
+      const targetIndex = resolveInitialPageIndex(pages, readRecord, {
+        initialPageId,
+      });
+      if (targetIndex !== null) {
+        return { kind: "artwork", index: targetIndex };
+      }
+    }
+    return { kind: "blank" };
+  });
   const [selectedColor, setSelectedColor] = useState<string>(
     BRUSH_COLORS[0].hex,
   );
@@ -67,17 +109,47 @@ export function RakugakiApp({
 
   const storedNickname = useStoredNickname();
   const myPageIds = useMyPageIds();
-  const [draftAuthorName, setDraftAuthorName] = useState<string | null>(null);
-  const authorName = draftAuthorName ?? storedNickname;
+  const trimmedNickname = storedNickname.trim();
+  const resolvedAuthorName = trimmedNickname || DEFAULT_AUTHOR_NAME;
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isDeletingPage, setIsDeletingPage] = useState(false);
   const [submitError, setSubmitError] = useState<{
     message: string;
     hint?: string;
   } | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
 
+  const [isBatchPostOpen, setIsBatchPostOpen] = useState(false);
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const [freeCanvasSessionKey, setFreeCanvasSessionKey] = useState(0);
+  const [batchResultsByCode, setBatchResultsByCode] = useState<
+    Record<string, BatchRoomPostStatus>
+  >({});
+
+  const batchSuccessCount = useMemo(
+    () =>
+      Object.values(batchResultsByCode).filter(
+        (item) => item.status === "success",
+      ).length,
+    [batchResultsByCode],
+  );
+  const batchErrorCount = useMemo(
+    () =>
+      Object.values(batchResultsByCode).filter((item) => item.status === "error")
+        .length,
+    [batchResultsByCode],
+  );
+
   const myPageIdSet = useMemo(() => new Set(myPageIds), [myPageIds]);
+  const effectiveTotalPageCount = Math.max(
+    totalPageCount ?? pages.length,
+    pages.length,
+  );
+  const unloadedOlderCount = Math.max(
+    0,
+    effectiveTotalPageCount - pages.length,
+  );
 
   const bookPages = useMemo<BookPage[]>(() => {
     if (isFreeCanvas) return [];
@@ -86,7 +158,7 @@ export function RakugakiApp({
       const isSelf = myPageIdSet.has(record.id);
       return {
         id: record.id,
-        pageNumber: index + 2,
+        pageNumber: unloadedOlderCount + index + 2,
         name: record.authorName,
         isSelf,
         accentClass: getAuthorAccentClass(record.authorName, isSelf),
@@ -94,27 +166,22 @@ export function RakugakiApp({
         promptText: record.promptText,
         statusLabel: "完成",
         metaLabel: formatPostedAgo(record.createdAt),
+        dateTimeLabel: formatPageDateTime(record.createdAt),
         createdAt: record.createdAt,
-        expiresAt: record.expiresAt,
-        remainingLabel: formatRemainingTime(record.expiresAt),
         strokes: record.strokes,
         reactions: record.reactions ?? [],
       };
     });
-  }, [isFreeCanvas, myPageIdSet, pages]);
-
-  const hasMyArtwork = useMemo(
-    () => bookPages.some((page) => page.isSelf),
-    [bookPages],
-  );
+  }, [isFreeCanvas, myPageIdSet, pages, unloadedOlderCount]);
 
   const session = useDrawingSession();
   const playback = useStrokePlayback(session.strokes);
   const trace = useTraceImage();
   const pageReactions = usePageReactions({
     roomCode: isFreeCanvas ? undefined : room?.code,
-    authorName,
+    authorName: resolvedAuthorName,
     onReactionCreated,
+    onReactionDeleted,
   });
 
   const activeSlotIndex =
@@ -122,13 +189,29 @@ export function RakugakiApp({
       ? 0
       : Math.min(Math.max(0, pageCursor.index), bookPages.length - 1) + 1;
 
-  const handleChangeAuthorName = (nextName: string) => {
-    setDraftAuthorName(nextName);
-    setStoredNickname(nextName);
-  };
+  const currentDisplayedPage =
+    !isFreeCanvas && activeSlotIndex > 0
+      ? (pages[activeSlotIndex - 1] ?? null)
+      : null;
+  const currentDisplayedPageId = currentDisplayedPage?.id ?? null;
+  const currentDisplayedPageCreatedAt = currentDisplayedPage?.createdAt;
+  const roomCodeForRead = isFreeCanvas ? undefined : room?.code;
+
+  useEffect(() => {
+    if (!roomCodeForRead || !currentDisplayedPageId) return;
+    markRoomPageAsRead(
+      roomCodeForRead,
+      currentDisplayedPageId,
+      currentDisplayedPageCreatedAt,
+    );
+  }, [
+    currentDisplayedPageCreatedAt,
+    currentDisplayedPageId,
+    roomCodeForRead,
+  ]);
 
   const handleSelectSlot = (nextIndex: number) => {
-    if (isSubmitting) return;
+    if (isSubmitting || isDeletingPage || isLoadingOlder) return;
 
     const clampedIndex = Math.min(Math.max(0, nextIndex), bookPages.length);
     const wasBlank = bookPages.length === 0 || pageCursor.kind === "blank";
@@ -157,6 +240,10 @@ export function RakugakiApp({
     playback.stop();
     session.resetSession();
     setSubmitError(null);
+    setIsBatchPostOpen(false);
+    setIsShareOpen(false);
+    setBatchResultsByCode({});
+    setFreeCanvasSessionKey((prev) => prev + 1);
   };
 
   const handleTogglePlayback = () => {
@@ -179,7 +266,7 @@ export function RakugakiApp({
     try {
       // 下絵画像はローカル表示専用のため、ストロークデータ等のみを送信する
       const { page } = await createRoomPage(room.code, {
-        authorName,
+        authorName: resolvedAuthorName,
         promptText: FREE_DRAWING_PROMPT_TEXT,
         strokes: session.strokes,
         durationSec: FIXED_DURATION_SEC,
@@ -187,6 +274,10 @@ export function RakugakiApp({
 
       const postedIndex = pages.length;
       rememberMyPageId(page.id);
+      markRoomPageAsRead(room.code, page.id, page.createdAt);
+      if (!getLastPostRoomCodes().includes(room.code)) {
+        rememberLastPostRoomCodes([room.code]);
+      }
       onPageCreated?.(page);
 
       playback.stop();
@@ -208,24 +299,121 @@ export function RakugakiApp({
     }
   };
 
+  const handleLoadOlderPages = async (options?: {
+    moveToPrevious?: boolean;
+  }) => {
+    if (!onLoadOlderPages) return;
+    const { loadedCount } = await onLoadOlderPages();
+    if (loadedCount > 0) {
+      if (options?.moveToPrevious) {
+        setPageCursor({ kind: "artwork", index: loadedCount - 1 });
+      } else {
+        setPageCursor((prev) =>
+          prev.kind === "artwork"
+            ? { kind: "artwork", index: prev.index + loadedCount }
+            : prev,
+        );
+      }
+    } else if (options?.moveToPrevious && !hasMoreOlder) {
+      setPageCursor({ kind: "blank" });
+    }
+  };
+
+  const handleDeletePage = async (
+    pageId: string,
+  ): Promise<{ ok: true } | { ok: false; message: string; hint?: string }> => {
+    if (isFreeCanvas || !room?.code || isDeletingPage || !myPageIdSet.has(pageId)) {
+      return {
+        ok: false,
+        message: "削除対象のページが見つかりませんでした。",
+      };
+    }
+
+    const deletedIndex = pages.findIndex((p) => p.id === pageId);
+    const remainingCount = Math.max(0, pages.length - 1);
+
+    const applyDeletedState = async (message: string) => {
+      forgetMyPageId(pageId);
+      forgetMyPageReactionId(pageId);
+      forgetRoomReadPageId(room.code, pageId);
+      onPageDeleted?.(pageId);
+
+      if (remainingCount === 0) {
+        if (hasMoreOlder && onLoadOlderPages) {
+          const { loadedCount } = await onLoadOlderPages();
+          if (loadedCount > 0) {
+            setPageCursor({ kind: "artwork", index: loadedCount - 1 });
+          } else {
+            setPageCursor({ kind: "blank" });
+          }
+        } else {
+          setPageCursor({ kind: "blank" });
+        }
+      } else if (deletedIndex >= remainingCount) {
+        setPageCursor({ kind: "artwork", index: remainingCount - 1 });
+      } else if (deletedIndex >= 0) {
+        setPageCursor({ kind: "artwork", index: deletedIndex });
+      }
+
+      setNoticeMessage(message);
+    };
+
+    setIsDeletingPage(true);
+    try {
+      await deleteRoomPage(room.code, pageId);
+      await applyDeletedState(
+        remainingCount === 0 && !hasMoreOlder
+          ? "ページを削除しました。白紙ページから新しく描けます。"
+          : "自分のページを削除しました。",
+      );
+      return { ok: true };
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 404) {
+        await applyDeletedState(
+          "ページは既に削除されていたため表示を更新しました。",
+        );
+        return { ok: true };
+      }
+      if (err instanceof ApiClientError) {
+        return { ok: false, message: err.message, hint: err.hint };
+      }
+      return {
+        ok: false,
+        message:
+          "ページの削除に失敗しました。通信環境をご確認のうえ再試行してください。",
+      };
+    } finally {
+      setIsDeletingPage(false);
+    }
+  };
+
   if (!isFreeCanvas) {
     return (
       <BookPageView
         roomName={room?.name ?? "らくがき絵本"}
         roomCode={room?.code}
-        ttlHours={room?.ttlHours}
         pages={bookPages}
+        totalPageCount={effectiveTotalPageCount}
+        hasMoreOlder={hasMoreOlder}
         activeSlotIndex={activeSlotIndex}
-        hasMyArtwork={hasMyArtwork}
         isRefreshing={isRefreshing}
+        isLoadingOlder={isLoadingOlder}
+        loadOlderError={loadOlderError}
+        isDeletingPage={isDeletingPage}
         noticeMessage={noticeMessage}
         onDismissNotice={() => setNoticeMessage(null)}
         onRefresh={
           onRefreshPages ? () => void onRefreshPages() : undefined
         }
+        onLoadOlderPages={
+          onLoadOlderPages ? handleLoadOlderPages : undefined
+        }
         onSelectSlot={handleSelectSlot}
+        onDeletePage={handleDeletePage}
+        onLeaveRoom={onLeaveRoom}
         reactionControls={{
           presets: pageReactions.presets,
+          myPageReactions: pageReactions.myPageReactions,
           isSubmitting: pageReactions.isSubmitting,
           submittingKey: pageReactions.submittingKey,
           errorMessage: pageReactions.errorMessage,
@@ -233,6 +421,7 @@ export function RakugakiApp({
           onSavePreset: pageReactions.savePreset,
           onSendReaction: pageReactions.sendReaction,
           onSaveAndSendPreset: pageReactions.saveAndSendPreset,
+          onDeleteReaction: pageReactions.deleteReaction,
         }}
         blankPage={{
           phase: session.phase,
@@ -245,7 +434,7 @@ export function RakugakiApp({
           playbackSpeed: playback.speed,
           playbackTimeMs: playback.currentTimeMs,
           playbackProgress: playback.progress,
-          authorName,
+          authorName: trimmedNickname,
           isSubmitting,
           submitError,
           traceImage: trace.image,
@@ -263,8 +452,6 @@ export function RakugakiApp({
           onSelectSize: setSelectedSizeRatio,
           onTogglePlayback: handleTogglePlayback,
           onReplay: playback.replay,
-          onSelectSpeed: playback.setSpeed,
-          onChangeAuthorName: handleChangeAuthorName,
           onSubmitPage: () => void handleSubmitPage(),
           onSelectTraceFile: trace.selectFile,
           onClearTraceImage: trace.clear,
@@ -278,7 +465,6 @@ export function RakugakiApp({
       <SessionHeader
         phase={session.phase}
         remainingMs={session.remainingMs}
-        playbackStatus={playback.status}
         onFinishEarly={session.finishEarly}
         roomName={room?.name ?? "らくがきタイマー"}
         isFreeCanvas
@@ -310,37 +496,19 @@ export function RakugakiApp({
 
       {session.phase === "finished" ? (
         <ResultPanel
-          strokeCount={session.strokes.length}
           hasAnyStrokes={session.strokes.length > 0}
           playbackStatus={playback.status}
-          playbackSpeed={playback.speed}
-          playbackProgress={playback.progress}
           onTogglePlayback={handleTogglePlayback}
           onReplay={playback.replay}
-          onSelectSpeed={playback.setSpeed}
           onReset={handleReset}
           isSharedRoom={false}
+          onOpenBatchPost={() => setIsBatchPostOpen(true)}
+          onOpenShare={() => setIsShareOpen(true)}
+          batchSuccessCount={batchSuccessCount}
+          batchErrorCount={batchErrorCount}
         />
       ) : (
-        <div className="mt-auto shrink-0 border-t border-[#E6DDD0] pt-2.5">
-          <div
-            aria-hidden={session.phase !== "waiting"}
-            className={`mb-2 flex items-center gap-1.5 text-xs text-[#7A6D60] ${
-              session.phase === "waiting"
-                ? ""
-                : "pointer-events-none invisible select-none"
-            }`}
-          >
-            <span className="shrink-0 rounded-full bg-[#E9F0E6] px-2 py-0.5 text-[10px] font-bold text-[#4E6E52]">
-              20秒（固定）
-            </span>
-            <span className="truncate font-medium">
-              {trace.image
-                ? "下絵をなぞり始めるとタイマー開始"
-                : "描き始めるとタイマー開始"}
-            </span>
-          </div>
-
+        <div className="mt-auto shrink-0 border-t border-[#E6DDD0]/80 pt-2.5">
           <Toolbar
             selectedColor={selectedColor}
             selectedSizeRatio={selectedSizeRatio}
@@ -351,6 +519,29 @@ export function RakugakiApp({
             onReset={handleReset}
           />
         </div>
+      )}
+
+      <BatchPostModal
+        key={freeCanvasSessionKey}
+        isOpen={isBatchPostOpen}
+        strokes={session.strokes}
+        authorName={resolvedAuthorName}
+        resultsByCode={batchResultsByCode}
+        onUpdateResults={setBatchResultsByCode}
+        onClose={() => setIsBatchPostOpen(false)}
+      />
+
+      {isShareOpen && session.strokes.length > 0 && (
+        <ShareModal
+          target={{
+            strokes: session.strokes,
+            authorName: trimmedNickname || undefined,
+            roomName: room?.name ?? "らくがきタイマー",
+            sourceLabel: "フリーキャンバス",
+            initialSpeed: playback.speed,
+          }}
+          onClose={() => setIsShareOpen(false)}
+        />
       )}
     </main>
   );

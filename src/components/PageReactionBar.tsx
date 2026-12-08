@@ -27,6 +27,7 @@ interface PageReactionBarProps {
   pageId: string;
   reactions: PageReactionRecord[];
   presets: ReactionPresetMap;
+  myReactionId: string | null;
   isSubmitting: boolean;
   submittingKey: string | null;
   errorMessage: string | null;
@@ -42,6 +43,7 @@ interface PageReactionBarProps {
     presetId: ReactionPresetId,
     strokes: Stroke[],
   ) => Promise<boolean>;
+  onDeleteReaction: (pageId: string, reactionId: string) => Promise<boolean>;
 }
 
 /**
@@ -52,6 +54,7 @@ export function PageReactionBar({
   pageId,
   reactions,
   presets,
+  myReactionId,
   isSubmitting,
   submittingKey,
   errorMessage,
@@ -59,6 +62,7 @@ export function PageReactionBar({
   onSavePreset,
   onSendReaction,
   onSaveAndSendPreset,
+  onDeleteReaction,
 }: PageReactionBarProps) {
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [isRedrawMode, setIsRedrawMode] = useState(false);
@@ -294,20 +298,53 @@ export function PageReactionBar({
           <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5">
             {reactions.map((reaction) => {
               const kindLabel = getReactionKindLabel(reaction.kind);
+              const isMine = reaction.id === myReactionId;
+              const isDeletingThis =
+                submittingKey === `${pageId}:delete:${reaction.id}`;
               return (
                 <div
                   key={reaction.id}
                   title={`${reaction.authorName}`}
-                  className="flex shrink-0 items-center gap-1 rounded-xl border border-[#E6DDD0]/80 bg-[#FFFDF9]/90 px-1.5 py-1"
+                  className={`flex shrink-0 items-center gap-1 rounded-xl border bg-[#FFFDF9]/90 px-1.5 py-1 ${
+                    isMine ? "border-[#D97757]/55" : "border-[#E6DDD0]/80"
+                  }`}
                 >
                   <ReactionStrokeThumbnail
                     strokes={reaction.strokes}
                     label={`${reaction.authorName}の${kindLabel}リアクション`}
-                    className="h-8 w-8"
+                    className={`h-8 w-8 ${isDeletingThis ? "animate-pulse" : ""}`}
                   />
                   <span className="max-w-[4rem] truncate text-[10px] font-medium text-[#6E6256]">
                     {reaction.authorName}
                   </span>
+                  {isMine && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isSubmitting) return;
+                        onClearError();
+                        void onDeleteReaction(pageId, reaction.id);
+                      }}
+                      disabled={isSubmitting}
+                      aria-label="自分のリアクションを削除"
+                      title="削除"
+                      className="ml-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[#8A7B6D] transition hover:bg-[#F5E4DC] hover:text-[#A54428] active:scale-95 disabled:opacity-40"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="h-3 w-3"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M18 6 6 18" />
+                        <path d="m6 6 12 12" />
+                      </svg>
+                    </button>
+                  )}
                 </div>
               );
             })}

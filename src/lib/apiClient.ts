@@ -5,6 +5,8 @@ import type {
 import type {
   ApiErrorCode,
   ApiErrorPayload,
+  BatchCreatePageInput,
+  BatchCreatePagesResponse,
   CreatePageInput,
   CreateRoomInput,
   DrawingPageRecord,
@@ -86,9 +88,14 @@ async function requestJson<T>(
 
 export async function fetchRooms(
   signal?: AbortSignal,
+  limit?: number,
 ): Promise<{ rooms: RoomSummary[]; serverTime: string }> {
+  const query =
+    typeof limit === "number" && Number.isFinite(limit)
+      ? `?limit=${Math.trunc(limit)}`
+      : "";
   return requestJson<{ rooms: RoomSummary[]; serverTime: string }>(
-    "/api/rooms",
+    `/api/rooms${query}`,
     { method: "GET", signal },
   );
 }
@@ -102,13 +109,39 @@ export async function createRoom(
   });
 }
 
+export interface FetchRoomDetailOptions {
+  signal?: AbortSignal;
+  limit?: number;
+  beforeCreatedAt?: string;
+  beforeId?: string;
+  includePageId?: string;
+}
+
 export async function fetchRoomDetail(
   code: string,
-  signal?: AbortSignal,
+  signalOrOptions?: AbortSignal | FetchRoomDetailOptions,
 ): Promise<RoomDetailResponse> {
+  const options: FetchRoomDetailOptions =
+    signalOrOptions instanceof AbortSignal
+      ? { signal: signalOrOptions }
+      : (signalOrOptions ?? {});
+
+  const params = new URLSearchParams();
+  if (typeof options.limit === "number" && Number.isFinite(options.limit)) {
+    params.set("limit", String(Math.trunc(options.limit)));
+  }
+  if (options.beforeCreatedAt && options.beforeId) {
+    params.set("beforeCreatedAt", options.beforeCreatedAt);
+    params.set("beforeId", options.beforeId);
+  }
+  if (options.includePageId) {
+    params.set("includePageId", options.includePageId);
+  }
+  const query = params.toString();
+
   return requestJson<RoomDetailResponse>(
-    `/api/rooms/${encodeURIComponent(code)}`,
-    { method: "GET", signal },
+    `/api/rooms/${encodeURIComponent(code)}${query ? `?${query}` : ""}`,
+    { method: "GET", signal: options.signal },
   );
 }
 
@@ -125,6 +158,27 @@ export async function createRoomPage(
   );
 }
 
+export async function createPagesBatch(
+  input: BatchCreatePageInput,
+): Promise<BatchCreatePagesResponse> {
+  return requestJson<BatchCreatePagesResponse>("/api/pages/batch", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteRoomPage(
+  code: string,
+  pageId: string,
+): Promise<{ deletedId: string }> {
+  return requestJson<{ deletedId: string }>(
+    `/api/rooms/${encodeURIComponent(code)}/pages/${encodeURIComponent(pageId)}`,
+    {
+      method: "DELETE",
+    },
+  );
+}
+
 export async function createPageReaction(
   code: string,
   pageId: string,
@@ -135,6 +189,19 @@ export async function createPageReaction(
     {
       method: "POST",
       body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function deletePageReaction(
+  code: string,
+  pageId: string,
+  reactionId: string,
+): Promise<{ deletedId: string }> {
+  return requestJson<{ deletedId: string }>(
+    `/api/rooms/${encodeURIComponent(code)}/pages/${encodeURIComponent(pageId)}/reactions/${encodeURIComponent(reactionId)}`,
+    {
+      method: "DELETE",
     },
   );
 }

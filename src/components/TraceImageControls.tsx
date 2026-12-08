@@ -34,8 +34,12 @@ export function TraceImageControls({
     }
   };
 
+  if (!canSelect && !(hasTraceImage && canClear)) {
+    return null;
+  }
+
   return (
-    <div className="flex h-7 min-w-0 flex-nowrap items-center gap-1 overflow-x-auto sm:gap-1.5">
+    <div className="flex h-7 min-w-0 flex-nowrap items-center gap-1.5 overflow-x-auto">
       <input
         ref={galleryInputRef}
         type="file"
@@ -62,7 +66,7 @@ export function TraceImageControls({
             type="button"
             disabled={isLoading}
             onClick={() => galleryInputRef.current?.click()}
-            className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#EFE7DA]/90 px-2 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:opacity-50 sm:px-2.5"
+            className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#EFE7DA]/85 px-2.5 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:opacity-50"
           >
             <svg
               viewBox="0 0 24 24"
@@ -79,11 +83,7 @@ export function TraceImageControls({
               <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
             </svg>
             <span>
-              {isLoading
-                ? "読込中..."
-                : hasTraceImage
-                  ? "下絵を変更"
-                  : "写真で下絵"}
+              {isLoading ? "読込中..." : hasTraceImage ? "変更" : "下絵"}
             </span>
           </button>
 
@@ -93,7 +93,7 @@ export function TraceImageControls({
             onClick={() => cameraInputRef.current?.click()}
             aria-label="カメラで撮影して下絵にする"
             title="カメラで撮影"
-            className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#EFE7DA]/90 px-2 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:opacity-50 sm:px-2.5"
+            className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#EFE7DA]/85 px-2.5 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:opacity-50"
           >
             <svg
               viewBox="0 0 24 24"
@@ -117,7 +117,7 @@ export function TraceImageControls({
             <button
               type="button"
               onClick={onClear}
-              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#F5E4DC]/90 px-2 text-[11px] font-bold text-[#A55237] transition hover:bg-[#EED5C9] active:scale-95 sm:px-2.5"
+              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#F5E4DC]/90 px-2.5 text-[11px] font-bold text-[#A55237] transition hover:bg-[#EED5C9] active:scale-95"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -132,15 +132,15 @@ export function TraceImageControls({
                 <path d="M18 6 6 18" />
                 <path d="m6 6 12 12" />
               </svg>
-              <span>下絵を消す</span>
+              <span>消す</span>
             </button>
           )}
         </>
-      ) : hasTraceImage && canClear ? (
+      ) : (
         <button
           type="button"
           onClick={onClear}
-          className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#F5E4DC]/90 px-2 text-[11px] font-bold text-[#A55237] transition hover:bg-[#EED5C9] active:scale-95 sm:px-2.5"
+          className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#F5E4DC]/90 px-2.5 text-[11px] font-bold text-[#A55237] transition hover:bg-[#EED5C9] active:scale-95"
         >
           <svg
             viewBox="0 0 24 24"
@@ -155,12 +155,8 @@ export function TraceImageControls({
             <path d="M18 6 6 18" />
             <path d="m6 6 12 12" />
           </svg>
-          <span>下絵を消す</span>
+          <span>消す</span>
         </button>
-      ) : (
-        <span className="inline-flex h-7 items-center truncate text-xs font-bold text-[#6E6256]">
-          いまを描こう
-        </span>
       )}
     </div>
   );

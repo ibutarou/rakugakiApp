@@ -9,8 +9,6 @@ interface MemberTileCanvasProps {
   strokes: Stroke[];
   /** 指定時はその経過ミリ秒までを描画（描画中の進行や軌跡再生用） */
   displayTimeMs?: number;
-  /** リザルト表示で描画ロック中バッジを出したい場合 */
-  isLocked?: boolean;
   /** 1本も描かれなかった場合のメッセージ */
   emptyMessage?: string;
 }
@@ -22,7 +20,6 @@ export function MemberTileCanvas({
   memberName,
   strokes,
   displayTimeMs,
-  isLocked = false,
   emptyMessage,
 }: MemberTileCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -97,14 +94,6 @@ export function MemberTileCanvas({
         aria-label={`${memberName}の落書き`}
         className="absolute inset-0 block h-full w-full mix-blend-multiply"
       />
-
-      {isLocked && displayTimeMs === undefined && (
-        <div className="pointer-events-none absolute right-2 top-2">
-          <span className="rounded-full bg-[#FAECE6]/90 px-2.5 py-0.5 text-[10px] font-bold text-[#B85B3C]">
-            描画ロック中
-          </span>
-        </div>
-      )}
 
       {emptyMessage && strokes.length === 0 && displayTimeMs === undefined && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-3 text-center">

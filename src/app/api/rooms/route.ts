@@ -20,7 +20,7 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 /**
- * 最近の共有ルーム一覧と、各ルームの有効期限内ページ数を返す。
+ * 最近の共有ルーム一覧と、各ルームの累計ページ数・最新投稿日時を返す。
  */
 export async function GET(request: NextRequest) {
   await connection();
@@ -42,7 +42,9 @@ export async function GET(request: NextRequest) {
         r.description,
         r.ttl_hours,
         r.created_at,
-        COUNT(p.id) FILTER (WHERE p.expires_at > NOW())::int AS active_page_count
+        r.updated_at,
+        MAX(p.created_at) AS latest_page_at,
+        COUNT(p.id)::int AS active_page_count
       FROM rooms r
       LEFT JOIN drawing_pages p ON p.room_id = r.id
       GROUP BY r.id
@@ -127,7 +129,7 @@ export async function POST(request: NextRequest) {
         const inserted = (await sql`
           INSERT INTO rooms (id, code, name, description, ttl_hours)
           VALUES (${id}, ${code}, ${name}, ${description}, ${ttlHours})
-          RETURNING id, code, name, description, ttl_hours, created_at, 0::int AS active_page_count
+          RETURNING id, code, name, description, ttl_hours, created_at, updated_at, NULL::timestamptz AS latest_page_at, 0::int AS active_page_count
         `) as RoomRow[];
 
         return NextResponse.json(

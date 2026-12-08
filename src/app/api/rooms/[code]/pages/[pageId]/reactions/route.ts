@@ -97,7 +97,6 @@ export async function POST(
       INNER JOIN rooms r ON r.id = p.room_id
       WHERE r.code = ${code}
         AND p.id = ${pageId}
-        AND p.expires_at > NOW()
       LIMIT 1
     `) as Array<{ id: string }>;
 
@@ -105,7 +104,7 @@ export async function POST(
       return jsonApiError(
         404,
         "NOT_FOUND",
-        "ページが見つからないか、公開期限が切れています。",
+        "対象のページが見つかりませんでした。",
       );
     }
 

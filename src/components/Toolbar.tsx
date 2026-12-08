@@ -91,7 +91,7 @@ export function Toolbar({
         </div>
       </div>
 
-      {/* 下段: 描画中の操作 (1手戻る・はじめから) */}
+      {/* 下段: 描画中の操作 (戻す・やり直す) */}
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
@@ -112,7 +112,7 @@ export function Toolbar({
             <path d="M9 14 4 9l5-5" />
             <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
           </svg>
-          1手戻る
+          <span>戻す</span>
         </button>
 
         <button
@@ -133,7 +133,7 @@ export function Toolbar({
             <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
             <path d="M3 3v5h5" />
           </svg>
-          はじめから
+          <span>やり直す</span>
         </button>
       </div>
     </section>

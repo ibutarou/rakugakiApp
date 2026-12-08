@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { DEFAULT_ROOM_TTL_HOURS, ROOM_TTL_OPTIONS } from "@/constants/rooms";
 import { ApiClientError, fetchRoomDetail } from "@/lib/apiClient";
 import type { CreateRoomInput, RoomSummary } from "@/types/room";
 
@@ -54,7 +53,6 @@ function CreateRoomDialogBody({
 
   const [roomName, setRoomName] = useState("");
   const [roomDescription, setRoomDescription] = useState("");
-  const [ttlHours, setTtlHours] = useState<number>(DEFAULT_ROOM_TTL_HOURS);
   const [isCreating, setIsCreating] = useState(false);
   const [createError, setCreateError] = useState<{
     message: string;
@@ -124,7 +122,6 @@ function CreateRoomDialogBody({
       const created = await onCreateRoom({
         name: trimmed,
         description: roomDescription.trim(),
-        ttlHours,
       });
       onCreated(created);
     } catch (err) {
@@ -159,8 +156,8 @@ function CreateRoomDialogBody({
           <div>
             <h2 id="room-modal-title" className="text-base font-bold">
               {activeTab === "join"
-                ? "ルームコードで参加する"
-                : "あたらしい共有ルームをつくる"}
+                ? "コードで本に参加する"
+                : "あたらしい本（ルーム）をつくる"}
             </h2>
             <p className="mt-0.5 text-xs text-[#7A6D60]">
               {activeTab === "join"
@@ -223,7 +220,7 @@ function CreateRoomDialogBody({
                 : "text-[#7A6D60] hover:text-[#3D352E]"
             } disabled:opacity-60`}
           >
-            ルームをつくる
+            本をつくる
           </button>
         </div>
 
@@ -294,7 +291,7 @@ function CreateRoomDialogBody({
                 htmlFor="new-room-name"
                 className="block text-xs font-bold text-[#6E6256]"
               >
-                ルーム名（必須）
+                本のタイトル（ルーム名・必須）
               </label>
               <input
                 id="new-room-name"
@@ -329,31 +326,9 @@ function CreateRoomDialogBody({
               />
             </div>
 
-            <div className="space-y-1.5">
-              <span className="block text-xs font-bold text-[#6E6256]">
-                落書きが消えるまでの時間
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {ROOM_TTL_OPTIONS.map((option) => {
-                  const selected = ttlHours === option.hours;
-                  return (
-                    <button
-                      key={option.hours}
-                      type="button"
-                      onClick={() => setTtlHours(option.hours)}
-                      aria-pressed={selected}
-                      className={`rounded-full px-3 py-1 text-xs font-bold transition ${
-                        selected
-                          ? "bg-[#D97757] text-white"
-                          : "bg-[#FAF6F0] text-[#5E5348] hover:bg-[#EFE7DA]"
-                      }`}
-                    >
-                      {option.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <p className="rounded-xl bg-[#FAF6F0] px-3 py-2 text-[11px] leading-relaxed text-[#6E6256]">
+              描いたページは消えずにずっとこの本にたまっていきます。
+            </p>
 
             {createError && (
               <div
@@ -383,7 +358,7 @@ function CreateRoomDialogBody({
                 disabled={isCreating}
                 className="rounded-full bg-[#D97757] px-5 py-2 text-xs font-bold text-white transition hover:bg-[#C96747] active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {isCreating ? "ルーム作成中..." : "つくってひらく"}
+                {isCreating ? "本を作成中..." : "つくってひらく"}
               </button>
             </div>
           </form>

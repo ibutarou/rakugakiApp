@@ -30,6 +30,54 @@ export function formatPostedAgo(
   return `${diffDay}日前`;
 }
 
+function padTwo(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+/**
+ * ページの作成日時を読みやすい日時表記（例: 12/8 21:45、年跨ぎ時は 2026/12/8 21:45）へ変換する。
+ */
+export function formatPageDateTime(
+  iso: string,
+  nowMs: number = Date.now(),
+): string {
+  const createdMs = Date.parse(iso);
+  if (!Number.isFinite(createdMs)) return "";
+
+  const date = new Date(createdMs);
+  const nowDate = new Date(nowMs);
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  const hours = padTwo(date.getHours());
+  const minutes = padTwo(date.getMinutes());
+
+  if (date.getFullYear() === nowDate.getFullYear()) {
+    return `${month}/${day} ${hours}:${minutes}`;
+  }
+  return `${date.getFullYear()}/${month}/${day} ${hours}:${minutes}`;
+}
+
+/**
+ * カードや一覧向けの短い日付表記（例: 12/8、年跨ぎ時は 2026/12/8）を返す。
+ */
+export function formatShortDate(
+  iso: string,
+  nowMs: number = Date.now(),
+): string {
+  const targetMs = Date.parse(iso);
+  if (!Number.isFinite(targetMs)) return "";
+
+  const date = new Date(targetMs);
+  const nowDate = new Date(nowMs);
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+
+  if (date.getFullYear() === nowDate.getFullYear()) {
+    return `${month}/${day}`;
+  }
+  return `${date.getFullYear()}/${month}/${day}`;
+}
+
 /**
  * 有効期限までの残り時間を表示用ラベルへ変換する。
  */

@@ -12,6 +12,7 @@ export interface RoomsErrorState {
 
 export interface UseRoomsReturn {
   rooms: RoomSummary[];
+  serverTime: string | null;
   isLoading: boolean;
   error: RoomsErrorState | null;
   reload: () => Promise<void>;
@@ -37,6 +38,7 @@ function toErrorState(err: unknown): RoomsErrorState {
  */
 export function useRooms(): UseRoomsReturn {
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
+  const [serverTime, setServerTime] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<RoomsErrorState | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -53,6 +55,7 @@ export function useRooms(): UseRoomsReturn {
       const data = await fetchRooms(controller.signal);
       if (controller.signal.aborted) return;
       setRooms(data.rooms);
+      setServerTime(data.serverTime);
       setIsLoading(false);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
@@ -73,6 +76,7 @@ export function useRooms(): UseRoomsReturn {
       .then((data) => {
         if (!active || controller.signal.aborted) return;
         setRooms(data.rooms);
+        setServerTime(data.serverTime);
         setIsLoading(false);
       })
       .catch((err) => {
@@ -91,11 +95,13 @@ export function useRooms(): UseRoomsReturn {
   const createNewRoom = useCallback(async (input: CreateRoomInput) => {
     const { room } = await createRoom(input);
     setRooms((prev) => [room, ...prev.filter((item) => item.id !== room.id)]);
+    setServerTime(room.updatedAt ?? room.createdAt);
     return room;
   }, []);
 
   return {
     rooms,
+    serverTime,
     isLoading,
     error,
     reload: loadRooms,

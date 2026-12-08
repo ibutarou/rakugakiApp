@@ -19,7 +19,7 @@ export interface ApiErrorPayload {
   };
 }
 
-/** ホーム画面のもくじ／APIで扱う共有ルーム概要 */
+/** ホーム画面の本棚／APIで扱う共有ルーム概要 */
 export interface RoomSummary {
   id: string;
   code: string;
@@ -28,6 +28,8 @@ export interface RoomSummary {
   ttlHours: number;
   activePageCount: number;
   createdAt: string;
+  updatedAt?: string;
+  latestPageAt?: string | null;
 }
 
 /** Neon Postgres に保存・取得される落書きページレコード */
@@ -44,10 +46,22 @@ export interface DrawingPageRecord {
   reactions: PageReactionRecord[];
 }
 
+/** ルームページ一覧のページネーション情報 */
+export interface RoomPagesPagination {
+  totalCount: number;
+  limit: number;
+  hasMoreOlder: boolean;
+  oldestCursor: {
+    createdAt: string;
+    id: string;
+  } | null;
+}
+
 /** ルーム詳細取得APIのレスポンス */
 export interface RoomDetailResponse {
   room: RoomSummary;
   pages: DrawingPageRecord[];
+  pagination?: RoomPagesPagination;
   serverTime: string;
 }
 
@@ -64,6 +78,29 @@ export interface CreatePageInput {
   promptText: string;
   strokes: Stroke[];
   durationSec?: number;
+}
+
+/** 複数ルーム一括投稿APIへの入力 */
+export interface BatchCreatePageInput extends CreatePageInput {
+  roomCodes: string[];
+}
+
+/** 複数ルーム一括投稿APIにおけるルーム別結果 */
+export type BatchPageResultItem =
+  | {
+      code: string;
+      ok: true;
+      page: DrawingPageRecord;
+    }
+  | {
+      code: string;
+      ok: false;
+      error: ApiErrorPayload["error"];
+    };
+
+/** 複数ルーム一括投稿APIのレスポンス */
+export interface BatchCreatePagesResponse {
+  results: BatchPageResultItem[];
 }
 
 /** キャンバス画面へ渡すルーム文脈 */

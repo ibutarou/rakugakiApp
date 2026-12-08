@@ -1,11 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef } from "react";
 import { RakugakiApp } from "@/components/RakugakiApp";
 import { FREE_CANVAS_ROOM, FREE_CANVAS_ROOM_ID } from "@/constants/rooms";
 import { useRoomDetail } from "@/hooks/useRoomDetail";
-import { rememberRecentRoom } from "@/lib/clientStorage";
+import {
+  getLastPostRoomCodes,
+  leaveRoomLocally,
+  rememberLastPostRoomCodes,
+  unleaveRoomLocally,
+} from "@/lib/clientStorage";
 
 interface RoomCanvasScreenProps {
   roomId: string;
@@ -15,23 +21,54 @@ function normalizeCode(raw: string): string {
   return raw.trim().replace(/[\s-]+/g, "").toUpperCase();
 }
 
-function SharedRoomScreen({ roomCode }: { roomCode: string }) {
+function SharedRoomScreen({
+  roomCode,
+  initialPageId,
+}: {
+  roomCode: string;
+  initialPageId?: string;
+}) {
+  const router = useRouter();
   const {
     room,
     pages,
+    totalPageCount,
+    hasMoreOlder,
     isLoading,
     isRefreshing,
+    isLoadingOlder,
     error,
+    loadOlderError,
     reload,
+    loadOlderPages,
     appendPage,
+    removePage,
     appendReaction,
-  } = useRoomDetail(roomCode);
+    removeReaction,
+  } = useRoomDetail(roomCode, { initialPageId });
+
+  const isLeavingRef = useRef(false);
+  const loadedRoomCode = room?.code;
 
   useEffect(() => {
-    if (room) {
-      rememberRecentRoom({ code: room.code, name: room.name });
+    if (!loadedRoomCode || isLeavingRef.current) return;
+    unleaveRoomLocally(loadedRoomCode);
+    if (!getLastPostRoomCodes().includes(loadedRoomCode)) {
+      rememberLastPostRoomCodes([loadedRoomCode]);
     }
-  }, [room]);
+  }, [loadedRoomCode]);
+
+  const handleLeaveRoom = useCallback(async () => {
+    if (!loadedRoomCode) return;
+    isLeavingRef.current = true;
+    try {
+      leaveRoomLocally(loadedRoomCode);
+      router.replace("/");
+    } catch (err) {
+      isLeavingRef.current = false;
+      throw err;
+    }
+  }, [loadedRoomCode, router]);
 
   if (isLoading) {
     return (
@@ -96,7 +133,7 @@ function SharedRoomScreen({ roomCode }: { roomCode: string }) {
               href="/"
               className="inline-flex items-center justify-center rounded-full bg-[#EFE7DA] px-5 py-2.5 text-sm font-bold text-[#5E5348] transition hover:bg-[#E7DAC7]"
             >
-              もくじへ戻る
+              本棚へ戻る
             </Link>
             <Link
               href={`/room/${FREE_CANVAS_ROOM_ID}`}
@@ -122,10 +159,19 @@ function SharedRoomScreen({ roomCode }: { roomCode: string }) {
         isFreeCanvas: false,
       }}
       pages={pages}
+      totalPageCount={totalPageCount}
+      hasMoreOlder={hasMoreOlder}
+      initialPageId={initialPageId}
       isRefreshing={isRefreshing}
+      isLoadingOlder={isLoadingOlder}
+      loadOlderError={loadOlderError}
       onRefreshPages={reload}
+      onLoadOlderPages={loadOlderPages}
       onPageCreated={appendPage}
+      onPageDeleted={removePage}
+      onLeaveRoom={handleLeaveRoom}
       onReactionCreated={appendReaction}
+      onReactionDeleted={removeReaction}
     />
   );
 }
@@ -134,6 +180,9 @@ function SharedRoomScreen({ roomCode }: { roomCode: string }) {
  * URLパラメータの roomId を解決し、フリーキャンバスまたは Neon 共有ルームを表示する。
  */
 export function RoomCanvasScreen({ roomId }: RoomCanvasScreenProps) {
+  const searchParams = useSearchParams();
+  const initialPageId = searchParams.get("page")?.trim() || undefined;
+
   let decodedId = roomId;
   try {
     decodedId = decodeURIComponent(roomId);
@@ -146,5 +195,11 @@ export function RoomCanvasScreen({ roomId }: RoomCanvasScreenProps) {
   }
 
   const normalizedCode = normalizeCode(decodedId);
-  return <SharedRoomScreen key={normalizedCode} roomCode={normalizedCode} />;
+  return (
+    <SharedRoomScreen
+      key={normalizedCode}
+      roomCode={normalizedCode}
+      initialPageId={initialPageId}
+    />
+  );
 }

@@ -29,6 +29,7 @@ export interface BookPage {
   promptText?: string;
   statusLabel: string;
   metaLabel?: string;
+  dateTimeLabel?: string;
   createdAt?: string;
   expiresAt?: string;
   remainingLabel?: string;
