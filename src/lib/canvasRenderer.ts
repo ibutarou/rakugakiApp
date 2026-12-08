@@ -1,25 +1,39 @@
 import { getStroke } from "perfect-freehand";
-import type { Stroke, StrokePoint } from "@/types/drawing";
+import type { CanvasViewport, Stroke, StrokePoint } from "@/types/drawing";
+
+export const DEFAULT_VIEWPORT: CanvasViewport = {
+  scale: 1,
+  panX: 0,
+  panY: 0,
+};
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
 /**
- * ポインター座標をキャンバス矩形に対する割合 (0.0 〜 1.0) に変換する。
+ * ポインター座標をキャンバス矩形・ビューポート変換に対する割合 (0.0 〜 1.0) に逆変換する。
  */
 export function getNormalizedPoint(
   clientX: number,
   clientY: number,
   rect: DOMRect,
   elapsedMs: number,
+  viewport: CanvasViewport = DEFAULT_VIEWPORT,
 ): StrokePoint {
   const safeWidth = rect.width > 0 ? rect.width : 1;
   const safeHeight = rect.height > 0 ? rect.height : 1;
+  const safeScale =
+    Number.isFinite(viewport.scale) && viewport.scale > 0 ? viewport.scale : 1;
+  const panX = Number.isFinite(viewport.panX) ? viewport.panX : 0;
+  const panY = Number.isFinite(viewport.panY) ? viewport.panY : 0;
+
+  const canvasX = (clientX - rect.left - panX) / safeScale;
+  const canvasY = (clientY - rect.top - panY) / safeScale;
 
   return {
-    x: clamp01((clientX - rect.left) / safeWidth),
-    y: clamp01((clientY - rect.top) / safeHeight),
+    x: clamp01(canvasX / safeWidth),
+    y: clamp01(canvasY / safeHeight),
     t: Math.max(0, Math.round(elapsedMs)),
   };
 }
@@ -124,7 +138,7 @@ export function renderStroke(
 }
 
 /**
- * キャンバスをクリアし、ストローク配列を順番にすべて描画する。
+ * キャンバスをクリアし、ビューポート変換を適用した上でストローク配列を順番にすべて描画する。
  */
 export function renderStrokes(
   ctx: CanvasRenderingContext2D,
@@ -132,11 +146,18 @@ export function renderStrokes(
   width: number,
   height: number,
   maxTimeMs?: number,
+  viewport: CanvasViewport = DEFAULT_VIEWPORT,
 ): void {
   ctx.clearRect(0, 0, width, height);
+  ctx.save();
+  if (viewport.scale !== 1 || viewport.panX !== 0 || viewport.panY !== 0) {
+    ctx.translate(viewport.panX, viewport.panY);
+    ctx.scale(viewport.scale, viewport.scale);
+  }
   for (const stroke of strokes) {
     renderStroke(ctx, stroke, width, height, maxTimeMs);
   }
+  ctx.restore();
 }
 
 /** 下絵レイヤーの不透明度 */
@@ -152,6 +173,7 @@ export function renderTraceImage(
   canvasWidth: number,
   canvasHeight: number,
   opacity = TRACE_IMAGE_OPACITY,
+  viewport: CanvasViewport = DEFAULT_VIEWPORT,
 ): void {
   if (canvasWidth <= 0 || canvasHeight <= 0) return;
 
@@ -169,6 +191,10 @@ export function renderTraceImage(
   const offsetY = (canvasHeight - drawHeight) / 2;
 
   ctx.save();
+  if (viewport.scale !== 1 || viewport.panX !== 0 || viewport.panY !== 0) {
+    ctx.translate(viewport.panX, viewport.panY);
+    ctx.scale(viewport.scale, viewport.scale);
+  }
   ctx.globalAlpha = opacity;
   ctx.drawImage(image, offsetX, offsetY, drawWidth, drawHeight);
   ctx.restore();
