@@ -1,57 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { PlaybackSpeed, PlaybackStatus, Stroke } from "@/types/drawing";
+import {
+  buildPartPlaybackTimeline,
+  getStrokeTimeBounds,
+  type StrokeTimeBounds,
+} from "@/lib/pageParts";
+import type {
+  PageDrawingPart,
+  PlaybackSpeed,
+  PlaybackStatus,
+  Stroke,
+} from "@/types/drawing";
+
+export { getStrokeTimeBounds, type StrokeTimeBounds };
 
 const MIN_PLAYBACK_DURATION_MS = 300;
-
-export interface StrokeTimeBounds {
-  hasPoints: boolean;
-  firstStrokeTimeMs: number;
-  lastStrokeTimeMs: number;
-  activeDurationMs: number;
-}
-
-/**
- * ストローク配列全体から最初・最後の有効ポイント時刻と実描画時間を算出する。
- * 元の strokes データは書き換えない。
- */
-export function getStrokeTimeBounds(strokes: Stroke[]): StrokeTimeBounds {
-  let minT = Number.POSITIVE_INFINITY;
-  let maxT = Number.NEGATIVE_INFINITY;
-
-  for (const stroke of strokes) {
-    for (const pt of stroke.points) {
-      if (!Number.isFinite(pt.t)) continue;
-      if (pt.t < minT) minT = pt.t;
-      if (pt.t > maxT) maxT = pt.t;
-    }
-  }
-
-  if (!Number.isFinite(minT) || !Number.isFinite(maxT)) {
-    return {
-      hasPoints: false,
-      firstStrokeTimeMs: 0,
-      lastStrokeTimeMs: 0,
-      activeDurationMs: 0,
-    };
-  }
-
-  const firstStrokeTimeMs = Math.max(0, minT);
-  const lastStrokeTimeMs = Math.max(firstStrokeTimeMs, maxT);
-
-  return {
-    hasPoints: true,
-    firstStrokeTimeMs,
-    lastStrokeTimeMs,
-    activeDurationMs: lastStrokeTimeMs - firstStrokeTimeMs,
-  };
-}
 
 export interface UseStrokePlaybackOptions {
   /** マウント時に自動で軌跡アニメーションを再生するか（デフォルト: false） */
   autoPlay?: boolean;
-  /** 初期再生倍率（デフォルト: 2） */
+  /** 初期再生倍率（デフォルト: 1） */
   initialSpeed?: PlaybackSpeed;
   /** 再生完了時に呼ばれるコールバック */
   onComplete?: () => void;
@@ -83,7 +52,7 @@ export function useStrokePlayback(
   options?: UseStrokePlaybackOptions,
 ): UseStrokePlaybackReturn {
   const autoPlay = options?.autoPlay ?? false;
-  const initialSpeed = options?.initialSpeed ?? 2;
+  const initialSpeed = options?.initialSpeed ?? 1;
   const onComplete = options?.onComplete;
 
   const bounds = useMemo(() => getStrokeTimeBounds(strokes), [strokes]);
@@ -258,6 +227,184 @@ export function useStrokePlayback(
     progress: bounds.hasPoints ? progress : 0,
     firstStrokeTimeMs: bounds.firstStrokeTimeMs,
     totalDurationMs: bounds.activeDurationMs,
+    play,
+    pause,
+    replay,
+    stop,
+    setSpeed,
+  };
+}
+
+/**
+ * 全パーツを同時に軌跡再生するフック。
+ * currentTimeMs は 0 〜 totalDurationMs の統合タイムライン時刻（停止・完了時は null）を返す。
+ */
+export function usePagePlayback(
+  parts: PageDrawingPart[],
+  options?: UseStrokePlaybackOptions,
+): UseStrokePlaybackReturn {
+  const autoPlay = options?.autoPlay ?? false;
+  const initialSpeed = options?.initialSpeed ?? 1;
+  const onComplete = options?.onComplete;
+
+  const timeline = useMemo(() => buildPartPlaybackTimeline(parts), [parts]);
+  const effectiveDurationMs = Math.max(
+    MIN_PLAYBACK_DURATION_MS,
+    timeline.totalDurationMs,
+  );
+  const shouldStartAutoPlay = autoPlay && timeline.hasPoints;
+
+  const [status, setStatus] = useState<PlaybackStatus>(() =>
+    shouldStartAutoPlay ? "playing" : "idle",
+  );
+  const [speed, setSpeedState] = useState<PlaybackSpeed>(initialSpeed);
+  const [currentTimeMs, setCurrentTimeMs] = useState<number | null>(() =>
+    shouldStartAutoPlay ? 0 : null,
+  );
+  const [progress, setProgress] = useState(0);
+
+  const rafIdRef = useRef<number | null>(null);
+  const lastFrameTimeRef = useRef<number | null>(null);
+  const elapsedPlaybackMsRef = useRef<number>(0);
+  const speedRef = useRef<PlaybackSpeed>(initialSpeed);
+  const statusRef = useRef<PlaybackStatus>(
+    shouldStartAutoPlay ? "playing" : "idle",
+  );
+  const onCompleteRef = useRef(onComplete);
+
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
+  const cancelPlaybackFrame = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (status !== "playing" || !timeline.hasPoints) return;
+
+    let cancelled = false;
+    statusRef.current = "playing";
+    lastFrameTimeRef.current = performance.now();
+
+    const tick = (now: number) => {
+      if (cancelled || statusRef.current !== "playing") {
+        rafIdRef.current = null;
+        return;
+      }
+
+      const prevNow = lastFrameTimeRef.current ?? now;
+      const deltaMs = Math.max(0, now - prevNow);
+      lastFrameTimeRef.current = now;
+
+      const nextElapsed =
+        elapsedPlaybackMsRef.current + deltaMs * speedRef.current;
+      elapsedPlaybackMsRef.current = nextElapsed;
+
+      if (nextElapsed >= effectiveDurationMs) {
+        rafIdRef.current = null;
+        lastFrameTimeRef.current = null;
+        elapsedPlaybackMsRef.current = effectiveDurationMs;
+        statusRef.current = "completed";
+        setStatus("completed");
+        setCurrentTimeMs(null);
+        setProgress(1);
+        onCompleteRef.current?.();
+        return;
+      }
+
+      const nextTimeMs = Math.min(timeline.totalDurationMs, nextElapsed);
+      setCurrentTimeMs(nextTimeMs);
+      setProgress(Math.min(1, Math.max(0, nextElapsed / effectiveDurationMs)));
+      rafIdRef.current = requestAnimationFrame(tick);
+    };
+
+    rafIdRef.current = requestAnimationFrame(tick);
+
+    return () => {
+      cancelled = true;
+      cancelPlaybackFrame();
+      lastFrameTimeRef.current = null;
+    };
+  }, [
+    cancelPlaybackFrame,
+    effectiveDurationMs,
+    status,
+    timeline.hasPoints,
+    timeline.totalDurationMs,
+  ]);
+
+  const stop = useCallback(() => {
+    cancelPlaybackFrame();
+    lastFrameTimeRef.current = null;
+    elapsedPlaybackMsRef.current = 0;
+    statusRef.current = "idle";
+    setStatus("idle");
+    setCurrentTimeMs(null);
+    setProgress(0);
+  }, [cancelPlaybackFrame]);
+
+  const play = useCallback(() => {
+    if (!timeline.hasPoints || statusRef.current === "playing") return;
+
+    if (statusRef.current === "paused") {
+      const clampedElapsed = Math.min(
+        effectiveDurationMs,
+        Math.max(0, elapsedPlaybackMsRef.current),
+      );
+      elapsedPlaybackMsRef.current = clampedElapsed;
+      statusRef.current = "playing";
+      setStatus("playing");
+      setCurrentTimeMs(Math.min(timeline.totalDurationMs, clampedElapsed));
+      setProgress(
+        Math.min(1, Math.max(0, clampedElapsed / effectiveDurationMs)),
+      );
+      return;
+    }
+
+    elapsedPlaybackMsRef.current = 0;
+    statusRef.current = "playing";
+    setStatus("playing");
+    setCurrentTimeMs(0);
+    setProgress(0);
+  }, [effectiveDurationMs, timeline.hasPoints, timeline.totalDurationMs]);
+
+  const pause = useCallback(() => {
+    if (statusRef.current !== "playing") return;
+    cancelPlaybackFrame();
+    lastFrameTimeRef.current = null;
+    statusRef.current = "paused";
+    setStatus("paused");
+  }, [cancelPlaybackFrame]);
+
+  const replay = useCallback(() => {
+    if (!timeline.hasPoints) return;
+    elapsedPlaybackMsRef.current = 0;
+    lastFrameTimeRef.current = performance.now();
+    statusRef.current = "playing";
+    setStatus("playing");
+    setCurrentTimeMs(0);
+    setProgress(0);
+  }, [timeline.hasPoints]);
+
+  const setSpeed = useCallback((nextSpeed: PlaybackSpeed) => {
+    speedRef.current = nextSpeed;
+    setSpeedState(nextSpeed);
+  }, []);
+
+  const effectiveStatus: PlaybackStatus = timeline.hasPoints ? status : "idle";
+
+  return {
+    status: effectiveStatus,
+    speed,
+    isPlaying: effectiveStatus === "playing",
+    currentTimeMs: timeline.hasPoints ? currentTimeMs : null,
+    progress: timeline.hasPoints ? progress : 0,
+    firstStrokeTimeMs: 0,
+    totalDurationMs: timeline.totalDurationMs,
     play,
     pause,
     replay,

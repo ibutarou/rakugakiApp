@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BatchPostModal,
   type BatchRoomPostStatus,
 } from "@/components/BatchPostModal";
 import { BookPageView } from "@/components/BookPageView";
 import { DrawingCanvas } from "@/components/DrawingCanvas";
+import { PageComposeStage } from "@/components/PageComposeStage";
 import { ResultPanel } from "@/components/ResultPanel";
 import { SessionHeader } from "@/components/SessionHeader";
 import { ShareModal } from "@/components/ShareModal";
@@ -16,11 +17,12 @@ import {
   BRUSH_SIZES,
   FIXED_DURATION_SEC,
   FREE_DRAWING_PROMPT_TEXT,
+  MAX_PAGE_PARTS,
 } from "@/constants/drawing";
 import { DEFAULT_AUTHOR_NAME } from "@/constants/rooms";
 import { useDrawingSession } from "@/hooks/useDrawingSession";
 import { usePageReactions } from "@/hooks/usePageReactions";
-import { useStrokePlayback } from "@/hooks/useStrokePlayback";
+import { usePagePlayback } from "@/hooks/useStrokePlayback";
 import { useTraceImage } from "@/hooks/useTraceImage";
 import { ApiClientError, createRoomPage, deleteRoomPage } from "@/lib/apiClient";
 import {
@@ -35,12 +37,23 @@ import {
   useMyPageIds,
   useStoredNickname,
 } from "@/lib/clientStorage";
+import {
+  createInitialPartTransform,
+  createPartId,
+  flattenPagePartStrokes,
+  normalizePageParts,
+} from "@/lib/pageParts";
 import { resolveInitialPageIndex } from "@/lib/roomReadNavigation";
 import {
   formatPageDateTime,
   formatPostedAgo,
   getAuthorAccentClass,
 } from "@/lib/timeFormat";
+import type {
+  PageDrawingPart,
+  PagePartTransform,
+  Stroke,
+} from "@/types/drawing";
 import type { BookPage } from "@/types/member";
 import type { PageReactionRecord } from "@/types/reaction";
 import type { CanvasRoomInfo, DrawingPageRecord } from "@/types/room";
@@ -127,6 +140,14 @@ export function RakugakiApp({
     Record<string, BatchRoomPostStatus>
   >({});
 
+  const [parts, setParts] = useState<PageDrawingPart[]>([]);
+  const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
+  const [editorMode, setEditorMode] = useState<"draw" | "compose">("draw");
+  const partsRef = useRef<PageDrawingPart[]>([]);
+  useEffect(() => {
+    partsRef.current = parts;
+  }, [parts]);
+
   const batchSuccessCount = useMemo(
     () =>
       Object.values(batchResultsByCode).filter(
@@ -156,27 +177,79 @@ export function RakugakiApp({
 
     return pages.map((record, index) => {
       const isSelf = myPageIdSet.has(record.id);
+      const recordParts = normalizePageParts(record.parts, record.strokes);
       return {
         id: record.id,
         pageNumber: unloadedOlderCount + index + 2,
         name: record.authorName,
         isSelf,
         accentClass: getAuthorAccentClass(record.authorName, isSelf),
-        hasArtwork: record.strokes.length > 0,
+        hasArtwork: recordParts.length > 0,
         promptText: record.promptText,
         statusLabel: "完成",
         metaLabel: formatPostedAgo(record.createdAt),
         dateTimeLabel: formatPageDateTime(record.createdAt),
         createdAt: record.createdAt,
         strokes: record.strokes,
+        parts: recordParts,
         reactions: record.reactions ?? [],
       };
     });
   }, [isFreeCanvas, myPageIdSet, pages, unloadedOlderCount]);
 
-  const session = useDrawingSession();
-  const playback = useStrokePlayback(session.strokes);
   const trace = useTraceImage();
+  const traceClearRef = useRef(trace.clear);
+  useEffect(() => {
+    traceClearRef.current = trace.clear;
+  }, [trace.clear]);
+
+  const sessionResetRef = useRef<(() => void) | null>(null);
+
+  const handleSessionComplete = (finalStrokes: Stroke[]) => {
+    if (finalStrokes.length === 0) {
+      if (partsRef.current.length > 0) {
+        traceClearRef.current();
+        sessionResetRef.current?.();
+        setEditorMode("compose");
+      }
+      return;
+    }
+
+    const existing = partsRef.current;
+    if (existing.length >= MAX_PAGE_PARTS) {
+      traceClearRef.current();
+      sessionResetRef.current?.();
+      setEditorMode("compose");
+      return;
+    }
+
+    const newPart: PageDrawingPart = {
+      id: createPartId(),
+      strokes: finalStrokes,
+      transform: createInitialPartTransform(finalStrokes, existing.length),
+    };
+    const nextParts = [...existing, newPart];
+    partsRef.current = nextParts;
+    setParts(nextParts);
+    setSelectedPartId(newPart.id);
+    setEditorMode("compose");
+    setSubmitError(null);
+    setBatchResultsByCode({});
+    setFreeCanvasSessionKey((prev) => prev + 1);
+    traceClearRef.current();
+    sessionResetRef.current?.();
+  };
+
+  const session = useDrawingSession({ onComplete: handleSessionComplete });
+  useEffect(() => {
+    sessionResetRef.current = session.resetSession;
+  }, [session.resetSession]);
+
+  const playback = usePagePlayback(parts);
+  const flattenedPartStrokes = useMemo(
+    () => flattenPagePartStrokes(parts),
+    [parts],
+  );
   const pageReactions = usePageReactions({
     roomCode: isFreeCanvas ? undefined : room?.code,
     authorName: resolvedAuthorName,
@@ -221,10 +294,16 @@ export function RakugakiApp({
       playback.stop();
       session.resetSession();
       trace.clear();
+      setParts([]);
+      setSelectedPartId(null);
+      setEditorMode("draw");
       setSubmitError(null);
     } else if (!wasBlank && willBeBlank) {
       playback.stop();
       session.resetSession();
+      setParts([]);
+      setSelectedPartId(null);
+      setEditorMode("draw");
       setSubmitError(null);
       setNoticeMessage(null);
     }
@@ -236,14 +315,93 @@ export function RakugakiApp({
     }
   };
 
-  const handleReset = () => {
+  const handleResetAll = () => {
     playback.stop();
     session.resetSession();
+    trace.clear();
+    partsRef.current = [];
+    setParts([]);
+    setSelectedPartId(null);
+    setEditorMode("draw");
     setSubmitError(null);
     setIsBatchPostOpen(false);
     setIsShareOpen(false);
     setBatchResultsByCode({});
     setFreeCanvasSessionKey((prev) => prev + 1);
+  };
+
+  const handleResetCurrentDrawing = () => {
+    session.resetSession();
+  };
+
+  const handleSelectPart = (partId: string | null, bringToFront = false) => {
+    playback.stop();
+    if (partId && bringToFront) {
+      setParts((prev) => {
+        const targetIndex = prev.findIndex((item) => item.id === partId);
+        if (targetIndex < 0 || targetIndex === prev.length - 1) return prev;
+        const next = [...prev];
+        const [picked] = next.splice(targetIndex, 1);
+        next.push(picked);
+        partsRef.current = next;
+        return next;
+      });
+    }
+    setSelectedPartId(partId);
+  };
+
+  const handleUpdatePartTransform = (
+    partId: string,
+    nextTransform: PagePartTransform,
+  ) => {
+    playback.stop();
+    setParts((prev) => {
+      const next = prev.map((item) =>
+        item.id === partId ? { ...item, transform: nextTransform } : item,
+      );
+      partsRef.current = next;
+      return next;
+    });
+    setBatchResultsByCode({});
+    setFreeCanvasSessionKey((prev) => prev + 1);
+  };
+
+  const handleDeletePart = (partId: string) => {
+    playback.stop();
+    const nextParts = partsRef.current.filter((item) => item.id !== partId);
+    partsRef.current = nextParts;
+    setParts(nextParts);
+    setSubmitError(null);
+    setBatchResultsByCode({});
+    setFreeCanvasSessionKey((prev) => prev + 1);
+
+    if (nextParts.length === 0) {
+      setSelectedPartId(null);
+      setEditorMode("draw");
+      session.resetSession();
+    } else {
+      setSelectedPartId((prevSelected) =>
+        prevSelected === partId || !nextParts.some((p) => p.id === prevSelected)
+          ? nextParts[nextParts.length - 1].id
+          : prevSelected,
+      );
+    }
+  };
+
+  const handleStartAddPart = () => {
+    if (partsRef.current.length >= MAX_PAGE_PARTS || isSubmitting) return;
+    playback.stop();
+    trace.clear();
+    session.resetSession();
+    setSubmitError(null);
+    setEditorMode("draw");
+  };
+
+  const handleCancelAddPart = () => {
+    if (partsRef.current.length === 0) return;
+    trace.clear();
+    session.resetSession();
+    setEditorMode("compose");
   };
 
   const handleTogglePlayback = () => {
@@ -258,17 +416,18 @@ export function RakugakiApp({
 
   const handleSubmitPage = async () => {
     if (isFreeCanvas || !room?.code) return;
-    if (session.strokes.length === 0 || isSubmitting) return;
+    if (parts.length === 0 || isSubmitting) return;
 
     setIsSubmitting(true);
     setSubmitError(null);
 
     try {
-      // 下絵画像はローカル表示専用のため、ストロークデータ等のみを送信する
+      // 下絵画像はローカル表示専用のため、パーツのストローク・配置データのみを送信する
       const { page } = await createRoomPage(room.code, {
         authorName: resolvedAuthorName,
         promptText: FREE_DRAWING_PROMPT_TEXT,
-        strokes: session.strokes,
+        parts,
+        strokes: flattenedPartStrokes,
         durationSec: FIXED_DURATION_SEC,
       });
 
@@ -283,6 +442,10 @@ export function RakugakiApp({
       playback.stop();
       session.resetSession();
       trace.clear();
+      partsRef.current = [];
+      setParts([]);
+      setSelectedPartId(null);
+      setEditorMode("draw");
       setIsSubmitting(false);
       setNoticeMessage("ページをルームに投稿しました！");
       setPageCursor({ kind: "artwork", index: postedIndex });
@@ -424,9 +587,13 @@ export function RakugakiApp({
           onDeleteReaction: pageReactions.deleteReaction,
         }}
         blankPage={{
+          editorMode,
+          parts,
+          selectedPartId,
+          maxParts: MAX_PAGE_PARTS,
           phase: session.phase,
           remainingMs: session.remainingMs,
-          strokes: session.strokes,
+          strokes: editorMode === "compose" ? flattenedPartStrokes : session.strokes,
           activeStroke: session.activeStroke,
           selectedColor,
           selectedSizeRatio,
@@ -447,7 +614,10 @@ export function RakugakiApp({
           onCancelStroke: session.cancelStroke,
           onUndo: session.undo,
           onFinishEarly: session.finishEarly,
-          onReset: handleReset,
+          onReset:
+            editorMode === "compose"
+              ? handleResetAll
+              : handleResetCurrentDrawing,
           onSelectColor: setSelectedColor,
           onSelectSize: setSelectedSizeRatio,
           onTogglePlayback: handleTogglePlayback,
@@ -455,6 +625,11 @@ export function RakugakiApp({
           onSubmitPage: () => void handleSubmitPage(),
           onSelectTraceFile: trace.selectFile,
           onClearTraceImage: trace.clear,
+          onSelectPart: handleSelectPart,
+          onUpdatePartTransform: handleUpdatePartTransform,
+          onDeletePart: handleDeletePart,
+          onStartAddPart: handleStartAddPart,
+          onCancelAddPart: handleCancelAddPart,
         }}
       />
     );
@@ -468,6 +643,14 @@ export function RakugakiApp({
         onFinishEarly={session.finishEarly}
         roomName={room?.name ?? "らくがきタイマー"}
         isFreeCanvas
+        hideTimer={editorMode === "compose"}
+        canReturnToStage={editorMode === "draw" && parts.length > 0}
+        onReturnToStage={handleCancelAddPart}
+        partProgressLabel={
+          editorMode === "draw" && parts.length > 0
+            ? `${parts.length + 1}/${MAX_PAGE_PARTS}`
+            : undefined
+        }
         hasTraceImage={trace.image !== null}
         isTraceImageLoading={trace.isLoading}
         traceImageError={trace.error}
@@ -475,66 +658,131 @@ export function RakugakiApp({
         onClearTraceImage={trace.clear}
       />
 
-      <div className="flex min-h-0 flex-1 items-center justify-center py-2 sm:py-2.5">
-        <DrawingCanvas
-          phase={session.phase}
-          strokes={session.strokes}
-          activeStroke={session.activeStroke}
-          selectedColor={selectedColor}
-          selectedSizeRatio={selectedSizeRatio}
-          playbackStatus={playback.status}
-          playbackTimeMs={playback.currentTimeMs}
-          playbackProgress={playback.progress}
-          getElapsedMs={session.getElapsedMs}
-          onBeginStroke={session.beginStroke}
-          onAppendPoint={session.appendPoint}
-          onEndStroke={session.endStroke}
-          onCancelStroke={session.cancelStroke}
-          traceImage={session.phase === "finished" ? null : trace.image}
-        />
-      </div>
+      {editorMode === "compose" ? (
+        <>
+          <div className="mt-2 flex min-h-7 shrink-0 items-center justify-between gap-2">
+            <div className="flex items-center gap-1">
+              {parts.length >= 2 &&
+                parts.map((part, idx) => {
+                  const isSelected = part.id === selectedPartId;
+                  return (
+                    <button
+                      key={part.id}
+                      type="button"
+                      onClick={() => handleSelectPart(part.id, true)}
+                      aria-label={`${idx + 1}枚目の絵を選択して手前に表示`}
+                      aria-pressed={isSelected}
+                      className={`flex h-6 min-w-6 items-center justify-center rounded-full px-2 text-[11px] font-bold tabular-nums transition active:scale-95 ${
+                        isSelected
+                          ? "bg-[#6A8EAE] text-white"
+                          : "bg-[#EFE7DA]/85 text-[#5E5348] hover:bg-[#E7DAC7]"
+                      }`}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
+            </div>
+            <span className="rounded-full bg-[#EFE7DA]/80 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-[#7A6D60]">
+              {parts.length}/{MAX_PAGE_PARTS}
+            </span>
+          </div>
 
-      {session.phase === "finished" ? (
-        <ResultPanel
-          hasAnyStrokes={session.strokes.length > 0}
-          playbackStatus={playback.status}
-          onTogglePlayback={handleTogglePlayback}
-          onReplay={playback.replay}
-          onReset={handleReset}
-          isSharedRoom={false}
-          onOpenBatchPost={() => setIsBatchPostOpen(true)}
-          onOpenShare={() => setIsShareOpen(true)}
-          batchSuccessCount={batchSuccessCount}
-          batchErrorCount={batchErrorCount}
-        />
-      ) : (
-        <div className="mt-auto shrink-0 border-t border-[#E6DDD0]/80 pt-2.5">
-          <Toolbar
-            selectedColor={selectedColor}
-            selectedSizeRatio={selectedSizeRatio}
-            canUndo={session.strokes.length > 0}
-            onSelectColor={setSelectedColor}
-            onSelectSize={setSelectedSizeRatio}
-            onUndo={session.undo}
-            onReset={handleReset}
+          <div className="flex min-h-0 flex-1 items-center justify-center py-2 sm:py-2.5">
+            <PageComposeStage
+              parts={parts}
+              selectedPartId={selectedPartId}
+              playbackStatus={playback.status}
+              playbackTimeMs={playback.currentTimeMs}
+              playbackProgress={playback.progress}
+              onSelectPart={handleSelectPart}
+              onUpdatePartTransform={handleUpdatePartTransform}
+              onDeletePart={handleDeletePart}
+            />
+          </div>
+
+          <ResultPanel
+            hasAnyStrokes={parts.length > 0}
+            partCount={parts.length}
+            maxParts={MAX_PAGE_PARTS}
+            onAddPart={handleStartAddPart}
+            playbackStatus={playback.status}
+            onTogglePlayback={handleTogglePlayback}
+            onReplay={playback.replay}
+            onReset={handleResetAll}
+            isSharedRoom={false}
+            onOpenBatchPost={() => setIsBatchPostOpen(true)}
+            onOpenShare={() => setIsShareOpen(true)}
+            batchSuccessCount={batchSuccessCount}
+            batchErrorCount={batchErrorCount}
           />
-        </div>
+        </>
+      ) : (
+        <>
+          <div className="flex min-h-0 flex-1 items-center justify-center py-2 sm:py-2.5">
+            <DrawingCanvas
+              phase={session.phase}
+              strokes={session.strokes}
+              activeStroke={session.activeStroke}
+              selectedColor={selectedColor}
+              selectedSizeRatio={selectedSizeRatio}
+              playbackStatus={playback.status}
+              playbackTimeMs={playback.currentTimeMs}
+              playbackProgress={playback.progress}
+              getElapsedMs={session.getElapsedMs}
+              onBeginStroke={session.beginStroke}
+              onAppendPoint={session.appendPoint}
+              onEndStroke={session.endStroke}
+              onCancelStroke={session.cancelStroke}
+              traceImage={session.phase === "finished" ? null : trace.image}
+            />
+          </div>
+
+          {session.phase === "finished" ? (
+            <ResultPanel
+              hasAnyStrokes={false}
+              playbackStatus={playback.status}
+              onTogglePlayback={handleTogglePlayback}
+              onReplay={playback.replay}
+              onReset={handleResetAll}
+              isSharedRoom={false}
+              onOpenBatchPost={() => setIsBatchPostOpen(true)}
+              onOpenShare={() => setIsShareOpen(true)}
+              batchSuccessCount={batchSuccessCount}
+              batchErrorCount={batchErrorCount}
+            />
+          ) : (
+            <div className="mt-auto shrink-0 border-t border-[#E6DDD0]/80 pt-2.5">
+              <Toolbar
+                selectedColor={selectedColor}
+                selectedSizeRatio={selectedSizeRatio}
+                canUndo={session.strokes.length > 0}
+                onSelectColor={setSelectedColor}
+                onSelectSize={setSelectedSizeRatio}
+                onUndo={session.undo}
+                onReset={handleResetCurrentDrawing}
+              />
+            </div>
+          )}
+        </>
       )}
 
       <BatchPostModal
         key={freeCanvasSessionKey}
         isOpen={isBatchPostOpen}
-        strokes={session.strokes}
+        strokes={flattenedPartStrokes}
+        parts={parts}
         authorName={resolvedAuthorName}
         resultsByCode={batchResultsByCode}
         onUpdateResults={setBatchResultsByCode}
         onClose={() => setIsBatchPostOpen(false)}
       />
 
-      {isShareOpen && session.strokes.length > 0 && (
+      {isShareOpen && parts.length > 0 && (
         <ShareModal
           target={{
-            strokes: session.strokes,
+            strokes: flattenedPartStrokes,
+            parts,
             authorName: trimmedNickname || undefined,
             roomName: room?.name ?? "らくがきタイマー",
             sourceLabel: "フリーキャンバス",

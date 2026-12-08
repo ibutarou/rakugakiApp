@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_PAGE_PARTS } from "@/constants/drawing";
 import type { PlaybackStatus } from "@/types/drawing";
 
 interface ResultPanelProps {
@@ -8,6 +9,9 @@ interface ResultPanelProps {
   onTogglePlayback: () => void;
   onReplay: () => void;
   onReset: () => void;
+  partCount?: number;
+  maxParts?: number;
+  onAddPart?: () => void;
   isSharedRoom?: boolean;
   isSubmitting?: boolean;
   submitError?: { message: string; hint?: string } | null;
@@ -28,6 +32,9 @@ export function ResultPanel({
   onTogglePlayback,
   onReplay,
   onReset,
+  partCount = 1,
+  maxParts = MAX_PAGE_PARTS,
+  onAddPart,
   isSharedRoom = false,
   isSubmitting = false,
   submitError = null,
@@ -37,6 +44,9 @@ export function ResultPanel({
   batchErrorCount = 0,
   onOpenShare,
 }: ResultPanelProps) {
+  const canAddMorePart = Boolean(
+    onAddPart && hasAnyStrokes && partCount < maxParts,
+  );
   let playbackLabel = "再生";
   if (playbackStatus === "playing") {
     playbackLabel = "一時停止";
@@ -56,21 +66,51 @@ export function ResultPanel({
       aria-label="お絵描きリザルト"
       className="mt-auto flex shrink-0 flex-col gap-2.5 border-t border-[#E6DDD0]/80 pt-3"
     >
-      {/* 主アクション: ルームへ投稿 */}
+      {/* 主アクション: 追加で描く + ルームへ投稿 */}
       {isSharedRoom && onSubmitPage && (
         <div className="space-y-2">
-          <button
-            type="button"
-            onClick={onSubmitPage}
-            disabled={!hasAnyStrokes || isSubmitting}
-            className="inline-flex w-full items-center justify-center rounded-full bg-[#D97757] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#C96747] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            {isSubmitting
-              ? "投稿中..."
-              : submitError
-                ? "もう一度投稿"
-                : "投稿する"}
-          </button>
+          <div className={canAddMorePart ? "flex items-center gap-2" : ""}>
+            {canAddMorePart && onAddPart && (
+              <button
+                type="button"
+                onClick={onAddPart}
+                disabled={isSubmitting}
+                className="inline-flex shrink-0 items-center justify-center gap-1 rounded-full bg-[#EFE7DA] px-4 py-2.5 text-xs font-bold text-[#4D433A] transition hover:bg-[#E7DAC7] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-3.5 w-3.5 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14" />
+                  <path d="M5 12h14" />
+                </svg>
+                <span>
+                  追加 ({partCount}/{maxParts})
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onSubmitPage}
+              disabled={!hasAnyStrokes || isSubmitting}
+              className={`inline-flex min-w-0 items-center justify-center rounded-full bg-[#D97757] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#C96747] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 ${
+                canAddMorePart ? "flex-1" : "w-full"
+              }`}
+            >
+              {isSubmitting
+                ? "投稿中..."
+                : submitError
+                  ? "もう一度投稿"
+                  : "投稿する"}
+            </button>
+          </div>
 
           {submitError && (
             <div
@@ -90,14 +130,44 @@ export function ResultPanel({
 
       {!isSharedRoom && onOpenBatchPost && (
         <div className="space-y-1.5">
-          <button
-            type="button"
-            onClick={onOpenBatchPost}
-            disabled={!hasAnyStrokes}
-            className="inline-flex w-full items-center justify-center rounded-full bg-[#D97757] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#C96747] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            {batchButtonLabel}
-          </button>
+          <div className={canAddMorePart ? "flex items-center gap-2" : ""}>
+            {canAddMorePart && onAddPart && (
+              <button
+                type="button"
+                onClick={onAddPart}
+                disabled={isSubmitting}
+                className="inline-flex shrink-0 items-center justify-center gap-1 rounded-full bg-[#EFE7DA] px-4 py-2.5 text-xs font-bold text-[#4D433A] transition hover:bg-[#E7DAC7] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-3.5 w-3.5 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14" />
+                  <path d="M5 12h14" />
+                </svg>
+                <span>
+                  追加 ({partCount}/{maxParts})
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onOpenBatchPost}
+              disabled={!hasAnyStrokes}
+              className={`inline-flex min-w-0 items-center justify-center rounded-full bg-[#D97757] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#C96747] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 ${
+                canAddMorePart ? "flex-1" : "w-full"
+              }`}
+            >
+              {batchButtonLabel}
+            </button>
+          </div>
 
           {(batchSuccessCount > 0 || batchErrorCount > 0) && (
             <p className="text-center text-[11px] font-medium text-[#7A6D60]">

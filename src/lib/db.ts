@@ -1,8 +1,19 @@
 import crypto from "node:crypto";
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import { NextResponse } from "next/server";
+import {
+  DEFAULT_PART_TRANSFORM,
+  MAX_PAGE_PARTS,
+  MAX_PART_SCALE,
+  MIN_PART_SCALE,
+} from "@/constants/drawing";
 import { isReactionKind } from "@/constants/reactions";
-import type { Stroke } from "@/types/drawing";
+import { flattenPagePartStrokes, normalizeRotation } from "@/lib/pageParts";
+import type {
+  PageDrawingPart,
+  PagePartTransform,
+  Stroke,
+} from "@/types/drawing";
 import type { PageReactionRecord } from "@/types/reaction";
 import type {
   ApiErrorCode,
@@ -166,7 +177,7 @@ export function generateRoomCode(): string {
 }
 
 /**
- * JSONB から取得した strokes カラムを配列として安全に取り出す。
+ * JSONB から取得した strokes カラムを配列として安全に取り出す（リアクション等用）。
  */
 export function parseStrokesColumn(raw: unknown): Stroke[] {
   if (Array.isArray(raw)) {
@@ -181,6 +192,96 @@ export function parseStrokesColumn(raw: unknown): Stroke[] {
     }
   }
   return [];
+}
+
+function sanitizeStoredTransform(raw: unknown): PagePartTransform {
+  if (typeof raw !== "object" || raw === null) {
+    return { ...DEFAULT_PART_TRANSFORM };
+  }
+  const obj = raw as Record<string, unknown>;
+  const x =
+    typeof obj.x === "number" && Number.isFinite(obj.x)
+      ? Math.min(3.5, Math.max(-2.5, obj.x))
+      : DEFAULT_PART_TRANSFORM.x;
+  const y =
+    typeof obj.y === "number" && Number.isFinite(obj.y)
+      ? Math.min(3.5, Math.max(-2.5, obj.y))
+      : DEFAULT_PART_TRANSFORM.y;
+  const scale =
+    typeof obj.scale === "number" && Number.isFinite(obj.scale)
+      ? Math.min(MAX_PART_SCALE, Math.max(MIN_PART_SCALE, obj.scale))
+      : DEFAULT_PART_TRANSFORM.scale;
+  const rotation =
+    typeof obj.rotation === "number" && Number.isFinite(obj.rotation)
+      ? normalizeRotation(obj.rotation)
+      : DEFAULT_PART_TRANSFORM.rotation;
+
+  return { x, y, scale, rotation };
+}
+
+/**
+ * drawing_pages.strokes（JSONB）を旧形式（Stroke[]）と新形式（{ version: 2, parts }）の
+ * 両方から安全に読み出し、parts と互換用の統合 strokes を返す。
+ */
+export function parsePageDrawingData(raw: unknown): {
+  parts: PageDrawingPart[];
+  strokes: Stroke[];
+} {
+  let parsed: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { parts: [], strokes: [] };
+    }
+  }
+
+  if (Array.isArray(parsed)) {
+    const strokes = parsed as Stroke[];
+    const parts: PageDrawingPart[] =
+      strokes.length > 0
+        ? [
+            {
+              id: "legacy-part-1",
+              strokes,
+              transform: { ...DEFAULT_PART_TRANSFORM },
+            },
+          ]
+        : [];
+    return { parts, strokes };
+  }
+
+  if (typeof parsed === "object" && parsed !== null) {
+    const record = parsed as Record<string, unknown>;
+    if (record.version === 2 && Array.isArray(record.parts)) {
+      const parts: PageDrawingPart[] = [];
+      for (let i = 0; i < record.parts.length && i < MAX_PAGE_PARTS; i += 1) {
+        const item = record.parts[i];
+        if (typeof item !== "object" || item === null) continue;
+        const partObj = item as Record<string, unknown>;
+        const strokes = Array.isArray(partObj.strokes)
+          ? (partObj.strokes as Stroke[])
+          : [];
+        if (strokes.length === 0) continue;
+
+        const id =
+          typeof partObj.id === "string" && partObj.id.trim().length > 0
+            ? partObj.id.trim()
+            : `part-${i + 1}`;
+        parts.push({
+          id,
+          strokes,
+          transform: sanitizeStoredTransform(partObj.transform),
+        });
+      }
+      return {
+        parts,
+        strokes: flattenPagePartStrokes(parts),
+      };
+    }
+  }
+
+  return { parts: [], strokes: [] };
 }
 
 export function toIsoString(value: unknown): string {
@@ -256,13 +357,14 @@ export function mapDrawingPageRow(
   row: DrawingPageRow,
   reactions: PageReactionRecord[] = [],
 ): DrawingPageRecord {
-  const strokes = parseStrokesColumn(row.strokes);
+  const { parts, strokes } = parsePageDrawingData(row.strokes);
   return {
     id: row.id,
     roomId: row.room_id,
     authorName: row.author_name,
     promptText: row.prompt_text,
     strokes,
+    parts,
     strokeCount: Number(row.stroke_count) || strokes.length,
     durationSec: Number(row.duration_sec) || 20,
     createdAt: toIsoString(row.created_at),

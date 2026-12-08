@@ -1,4 +1,4 @@
-import type { Stroke } from "@/types/drawing";
+import type { PageDrawingPart, Stroke } from "@/types/drawing";
 import type { PageReactionRecord } from "@/types/reaction";
 
 /** ルーム内に表示するメンバー作品情報 */
@@ -34,5 +34,6 @@ export interface BookPage {
   expiresAt?: string;
   remainingLabel?: string;
   strokes: Stroke[];
+  parts?: PageDrawingPart[];
   reactions: PageReactionRecord[];
 }

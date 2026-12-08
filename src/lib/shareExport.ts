@@ -1,6 +1,9 @@
-import { getStrokeTimeBounds } from "@/hooks/useStrokePlayback";
-import { renderStroke } from "@/lib/canvasRenderer";
-import type { PlaybackSpeed, Stroke } from "@/types/drawing";
+import { drawPageParts } from "@/lib/canvasRenderer";
+import {
+  buildPartPlaybackTimeline,
+  normalizePageParts,
+} from "@/lib/pageParts";
+import type { PageDrawingPart, PlaybackSpeed, Stroke } from "@/types/drawing";
 
 export interface ShareCanvasMeta {
   authorName?: string;
@@ -171,6 +174,7 @@ export function drawShareFrame(
   height: number,
   meta: ShareCanvasMeta,
   maxTimeMs?: number,
+  parts?: PageDrawingPart[],
 ): void {
   // 紙面背景と控えめなドット方眼
   ctx.fillStyle = "#FAF6F0";
@@ -214,14 +218,13 @@ export function drawShareFrame(
   ctx.lineWidth = Math.max(1.5, width * 0.002);
   ctx.stroke();
 
-  // ストローク描画（割合座標 0.0〜1.0 と sizeRatio をそのまま使用）
+  // ストローク描画（複数パーツ配置または旧1枚データをそのまま使用）
+  const effectiveParts = normalizePageParts(parts, strokes);
   ctx.save();
   drawRoundedRectPath(ctx, cardX, cardY, cardWidth, cardHeight, cardRadius);
   ctx.clip();
   ctx.translate(artX, artY);
-  for (const stroke of strokes) {
-    renderStroke(ctx, stroke, artWidth, artHeight, maxTimeMs);
-  }
+  drawPageParts(ctx, effectiveParts, artWidth, artHeight, maxTimeMs);
   ctx.restore();
 
   // 下部余白の控えめなキャプション
@@ -254,8 +257,10 @@ export function drawShareFrame(
 export async function generateSharePng(
   strokes: Stroke[],
   meta: ShareCanvasMeta = {},
+  options?: { parts?: PageDrawingPart[] },
 ): Promise<GeneratedShareAsset> {
-  if (strokes.length === 0) {
+  const effectiveParts = normalizePageParts(options?.parts, strokes);
+  if (effectiveParts.length === 0) {
     throw new ShareExportError(
       "EMPTY_STROKES",
       "線がないため画像を生成できません。",
@@ -279,7 +284,15 @@ export async function generateSharePng(
     );
   }
 
-  drawShareFrame(ctx, strokes, PNG_EXPORT_WIDTH, PNG_EXPORT_HEIGHT, meta);
+  drawShareFrame(
+    ctx,
+    strokes,
+    PNG_EXPORT_WIDTH,
+    PNG_EXPORT_HEIGHT,
+    meta,
+    undefined,
+    effectiveParts,
+  );
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
@@ -401,21 +414,23 @@ function normalizeVideoMimeType(rawMime: string, fallbackMime: string): string {
 export async function recordStrokeReplayVideo(
   strokes: Stroke[],
   options?: {
+    parts?: PageDrawingPart[];
     meta?: ShareCanvasMeta;
     speed?: PlaybackSpeed;
     signal?: AbortSignal;
     onProgress?: (progress: number) => void;
   },
 ): Promise<GeneratedShareAsset> {
-  if (strokes.length === 0) {
+  const effectiveParts = normalizePageParts(options?.parts, strokes);
+  if (effectiveParts.length === 0) {
     throw new ShareExportError(
       "EMPTY_STROKES",
       "線がないため軌跡動画を生成できません。",
     );
   }
 
-  const bounds = getStrokeTimeBounds(strokes);
-  if (!bounds.hasPoints) {
+  const timeline = buildPartPlaybackTimeline(effectiveParts);
+  if (!timeline.hasPoints) {
     throw new ShareExportError(
       "EMPTY_STROKES",
       "有効な描画データがないため軌跡動画を生成できません。",
@@ -435,11 +450,11 @@ export async function recordStrokeReplayVideo(
     throw new ShareExportError("ABORTED", "動画の作成をキャンセルしました。");
   }
 
-  const speed: PlaybackSpeed = options?.speed ?? 2;
+  const speed: PlaybackSpeed = options?.speed ?? 1;
   const meta = options?.meta ?? {};
   const activeTimelineMs = Math.max(
     MIN_VIDEO_TIMELINE_MS,
-    bounds.activeDurationMs,
+    timeline.totalDurationMs,
   );
   const animationRealMs = activeTimelineMs / speed;
   const totalRealMs = animationRealMs + VIDEO_END_HOLD_MS;
@@ -473,7 +488,8 @@ export async function recordStrokeReplayVideo(
     VIDEO_EXPORT_WIDTH,
     VIDEO_EXPORT_HEIGHT,
     meta,
-    bounds.firstStrokeTimeMs,
+    0,
+    effectiveParts,
   );
 
   let stream: MediaStream | null = null;
@@ -636,8 +652,8 @@ export async function recordStrokeReplayVideo(
 
         if (elapsedReal < animationRealMs) {
           const currentTimelineMs = Math.min(
-            bounds.lastStrokeTimeMs,
-            bounds.firstStrokeTimeMs + elapsedReal * speed,
+            timeline.totalDurationMs,
+            elapsedReal * speed,
           );
           drawShareFrame(
             ctx,
@@ -646,6 +662,7 @@ export async function recordStrokeReplayVideo(
             VIDEO_EXPORT_HEIGHT,
             meta,
             currentTimelineMs,
+            effectiveParts,
           );
           options?.onProgress?.(Math.min(0.98, elapsedReal / totalRealMs));
           rafId = requestAnimationFrame(renderLoop);
@@ -659,6 +676,8 @@ export async function recordStrokeReplayVideo(
             VIDEO_EXPORT_WIDTH,
             VIDEO_EXPORT_HEIGHT,
             meta,
+            undefined,
+            effectiveParts,
           );
           options?.onProgress?.(Math.min(0.99, elapsedReal / totalRealMs));
           rafId = requestAnimationFrame(renderLoop);
@@ -671,6 +690,8 @@ export async function recordStrokeReplayVideo(
           VIDEO_EXPORT_WIDTH,
           VIDEO_EXPORT_HEIGHT,
           meta,
+          undefined,
+          effectiveParts,
         );
         options?.onProgress?.(1);
         rafId = null;

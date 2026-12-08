@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
-import { renderStrokes } from "@/lib/canvasRenderer";
-import type { Stroke } from "@/types/drawing";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { renderPageParts } from "@/lib/canvasRenderer";
+import { normalizePageParts } from "@/lib/pageParts";
+import type { PageDrawingPart, Stroke } from "@/types/drawing";
 
 interface MemberTileCanvasProps {
   memberName: string;
-  strokes: Stroke[];
+  strokes?: Stroke[];
+  parts?: PageDrawingPart[];
   /** 指定時はその経過ミリ秒までを描画（描画中の進行や軌跡再生用） */
   displayTimeMs?: number;
   /** 1本も描かれなかった場合のメッセージ */
@@ -14,11 +16,12 @@ interface MemberTileCanvasProps {
 }
 
 /**
- * メンバーの絵を割合座標（0.0〜1.0）と sizeRatio で表示・軌跡再生する専用キャンバス。
+ * メンバーの絵（単一または複数配置パーツ）を割合座標（0.0〜1.0）と sizeRatio で表示・軌跡再生する専用キャンバス。
  */
 export function MemberTileCanvas({
   memberName,
-  strokes,
+  strokes = [],
+  parts,
   displayTimeMs,
   emptyMessage,
 }: MemberTileCanvasProps) {
@@ -29,6 +32,11 @@ export function MemberTileCanvas({
     height: 0,
   });
 
+  const normalizedParts = useMemo(
+    () => normalizePageParts(parts, strokes),
+    [parts, strokes],
+  );
+
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -38,8 +46,8 @@ export function MemberTileCanvas({
     const { width, height } = sizeRef.current;
     if (width <= 0 || height <= 0) return;
 
-    renderStrokes(ctx, strokes, width, height, displayTimeMs);
-  }, [displayTimeMs, strokes]);
+    renderPageParts(ctx, normalizedParts, width, height, displayTimeMs);
+  }, [displayTimeMs, normalizedParts]);
 
   const drawRef = useRef(draw);
   useEffect(() => {
@@ -95,7 +103,9 @@ export function MemberTileCanvas({
         className="absolute inset-0 block h-full w-full mix-blend-multiply"
       />
 
-      {emptyMessage && strokes.length === 0 && displayTimeMs === undefined && (
+      {emptyMessage &&
+        normalizedParts.length === 0 &&
+        displayTimeMs === undefined && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-3 text-center">
           <p className="rounded-xl bg-[#EFE7DA]/85 px-3 py-1.5 text-[11px] font-medium text-[#7A6D60] sm:text-xs">
             {emptyMessage}

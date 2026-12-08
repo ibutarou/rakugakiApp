@@ -12,12 +12,13 @@ import {
   shareFileNatively,
   type GeneratedShareAsset,
 } from "@/lib/shareExport";
-import type { PlaybackSpeed, Stroke } from "@/types/drawing";
+import type { PageDrawingPart, PlaybackSpeed, Stroke } from "@/types/drawing";
 
 const VIDEO_SPEEDS: PlaybackSpeed[] = [1, 2, 3];
 
 export interface ShareTarget {
   strokes: Stroke[];
+  parts?: PageDrawingPart[];
   authorName?: string;
   roomName?: string;
   sourceLabel?: string;
@@ -34,7 +35,7 @@ type ShareMode = "image" | "video";
 export function ShareModal({ target, onClose }: ShareModalProps) {
   const [mode, setMode] = useState<ShareMode>("image");
   const [videoSpeed, setVideoSpeed] = useState<PlaybackSpeed>(
-    target.initialSpeed ?? 2,
+    target.initialSpeed ?? 1,
   );
 
   const [imageStatus, setImageStatus] = useState<"loading" | "ready" | "error">(
@@ -107,10 +108,14 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
   useEffect(() => {
     let cancelled = false;
 
-    void generateSharePng(target.strokes, {
-      authorName: target.authorName,
-      roomName: target.roomName,
-    })
+    void generateSharePng(
+      target.strokes,
+      {
+        authorName: target.authorName,
+        roomName: target.roomName,
+      },
+      { parts: target.parts },
+    )
       .then((asset) => {
         const previewUrl = URL.createObjectURL(asset.blob);
         if (cancelled) {
@@ -135,7 +140,7 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
     return () => {
       cancelled = true;
     };
-  }, [target.authorName, target.roomName, target.strokes]);
+  }, [target.authorName, target.parts, target.roomName, target.strokes]);
 
   const isRecordingVideo = videoStatus === "recording";
 
@@ -159,10 +164,14 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
     setFeedback(null);
 
     try {
-      const asset = await generateSharePng(target.strokes, {
-        authorName: target.authorName,
-        roomName: target.roomName,
-      });
+      const asset = await generateSharePng(
+        target.strokes,
+        {
+          authorName: target.authorName,
+          roomName: target.roomName,
+        },
+        { parts: target.parts },
+      );
       const previewUrl = URL.createObjectURL(asset.blob);
       if (!isMountedRef.current) {
         URL.revokeObjectURL(previewUrl);
@@ -182,7 +191,7 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
     } finally {
       isBusyRef.current = false;
     }
-  }, [target.authorName, target.roomName, target.strokes]);
+  }, [target.authorName, target.parts, target.roomName, target.strokes]);
 
   const handleStartVideoRecording = useCallback(async () => {
     if (isBusyRef.current || !videoSupport.supported) return;
@@ -200,6 +209,7 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
 
     try {
       const asset = await recordStrokeReplayVideo(target.strokes, {
+        parts: target.parts,
         meta: {
           authorName: target.authorName,
           roomName: target.roomName,
@@ -248,6 +258,7 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
     }
   }, [
     target.authorName,
+    target.parts,
     target.roomName,
     target.strokes,
     videoSpeed,

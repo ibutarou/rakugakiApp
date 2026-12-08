@@ -1,4 +1,4 @@
-import type { BrushColor, BrushSize } from "@/types/drawing";
+import type { BrushColor, BrushSize, PagePartTransform } from "@/types/drawing";
 
 /** アースカラー／パステル調のやさしい色パレット */
 export const BRUSH_COLORS: BrushColor[] = [
@@ -26,3 +26,18 @@ export const DEFAULT_DURATION_SEC = FIXED_DURATION_SEC;
  * 画面上には表示せず、保存リクエスト送信時のみ使用する。
  */
 export const FREE_DRAWING_PROMPT_TEXT = "いまの落書き";
+
+/** 1ページあたりに描ける最大パーツ数（20秒×最大5回） */
+export const MAX_PAGE_PARTS = 5;
+
+/** 配置ステージ上のパーツ拡大率の範囲 */
+export const MIN_PART_SCALE = 0.25;
+export const MAX_PART_SCALE = 2.5;
+
+/** パーツ配置の初期値（台紙中央・等倍・無回転） */
+export const DEFAULT_PART_TRANSFORM: PagePartTransform = {
+  x: 0.5,
+  y: 0.5,
+  scale: 1,
+  rotation: 0,
+};

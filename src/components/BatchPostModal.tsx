@@ -19,7 +19,7 @@ import {
   useLeftRoomCodes,
 } from "@/lib/clientStorage";
 import { formatShortDate } from "@/lib/timeFormat";
-import type { Stroke } from "@/types/drawing";
+import type { PageDrawingPart, Stroke } from "@/types/drawing";
 import type {
   ApiErrorCode,
   DrawingPageRecord,
@@ -35,6 +35,7 @@ export type BatchRoomPostStatus =
 interface BatchPostModalProps {
   isOpen: boolean;
   strokes: Stroke[];
+  parts?: PageDrawingPart[];
   authorName: string;
   resultsByCode: Record<string, BatchRoomPostStatus>;
   onUpdateResults: (
@@ -56,11 +57,13 @@ function normalizeCodeInput(raw: string): string {
 export function BatchPostModal({
   isOpen,
   strokes,
+  parts,
   authorName,
   resultsByCode,
   onUpdateResults,
   onClose,
 }: BatchPostModalProps) {
+  const hasArtwork = (parts?.length ?? 0) > 0 || strokes.length > 0;
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [extraRooms, setExtraRooms] = useState<RoomSummary[]>([]);
   const [isLoadingRooms, setIsLoadingRooms] = useState(false);
@@ -308,7 +311,7 @@ export function BatchPostModal({
   };
 
   const executeBatchSubmit = async (targetCodes: string[]) => {
-    if (isSubmitting || strokes.length === 0 || targetCodes.length === 0) {
+    if (isSubmitting || !hasArtwork || targetCodes.length === 0) {
       return;
     }
 
@@ -331,6 +334,7 @@ export function BatchPostModal({
         authorName,
         promptText: FREE_DRAWING_PROMPT_TEXT,
         strokes,
+        parts: parts && parts.length > 0 ? parts : undefined,
         durationSec: FIXED_DURATION_SEC,
       });
 
@@ -746,7 +750,7 @@ export function BatchPostModal({
               type="button"
               disabled={
                 isSubmitting ||
-                strokes.length === 0 ||
+                !hasArtwork ||
                 pendingSelectedCodes.length === 0
               }
               onClick={() => void executeBatchSubmit(pendingSelectedCodes)}

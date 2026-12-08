@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { NeonQueryFunction } from "@neondatabase/serverless";
-import { FIXED_DURATION_SEC } from "@/constants/drawing";
+import { DEFAULT_PART_TRANSFORM, FIXED_DURATION_SEC } from "@/constants/drawing";
 import { DEFAULT_AUTHOR_NAME } from "@/constants/rooms";
 import {
   isValidRoomCodeFormat,
@@ -9,15 +9,19 @@ import {
   toApiErrorPayload,
   type DrawingPageRow,
 } from "@/lib/db";
-import { validateAndSanitizeStrokes } from "@/lib/strokeValidation";
-import type { Stroke } from "@/types/drawing";
+import {
+  validateAndSanitizePageParts,
+  validateAndSanitizeStrokes,
+} from "@/lib/strokeValidation";
+import type { PageDrawingPart, SerializedPageDrawingV2 } from "@/types/drawing";
 import type { ApiErrorPayload, DrawingPageRecord } from "@/types/room";
 
 export interface ValidatedPagePayload {
   authorName: string;
   promptText: string;
   durationSec: number;
-  strokes: Stroke[];
+  parts: PageDrawingPart[];
+  strokeCount: number;
   strokesJson: string;
 }
 
@@ -91,17 +95,49 @@ export function validateCreatePageBody(
     durationSec = Math.min(60, Math.max(1, Math.trunc(input.durationSec)));
   }
 
-  const strokeCheck = validateAndSanitizeStrokes(input.strokes);
-  if (!strokeCheck.ok) {
-    return {
-      ok: false,
-      status: strokeCheck.tooLarge ? 413 : 400,
-      error: {
-        code: strokeCheck.tooLarge ? "PAYLOAD_TOO_LARGE" : "VALIDATION_ERROR",
-        message: strokeCheck.message,
+  let parts: PageDrawingPart[];
+  let strokeCount: number;
+
+  if (input.parts !== undefined) {
+    const partsCheck = validateAndSanitizePageParts(input.parts);
+    if (!partsCheck.ok) {
+      return {
+        ok: false,
+        status: partsCheck.tooLarge ? 413 : 400,
+        error: {
+          code: partsCheck.tooLarge ? "PAYLOAD_TOO_LARGE" : "VALIDATION_ERROR",
+          message: partsCheck.message,
+        },
+      };
+    }
+    parts = partsCheck.parts;
+    strokeCount = partsCheck.totalStrokeCount;
+  } else {
+    const strokeCheck = validateAndSanitizeStrokes(input.strokes);
+    if (!strokeCheck.ok) {
+      return {
+        ok: false,
+        status: strokeCheck.tooLarge ? 413 : 400,
+        error: {
+          code: strokeCheck.tooLarge ? "PAYLOAD_TOO_LARGE" : "VALIDATION_ERROR",
+          message: strokeCheck.message,
+        },
+      };
+    }
+    parts = [
+      {
+        id: "part-1",
+        strokes: strokeCheck.strokes,
+        transform: { ...DEFAULT_PART_TRANSFORM },
       },
-    };
+    ];
+    strokeCount = strokeCheck.strokes.length;
   }
+
+  const serialized: SerializedPageDrawingV2 = {
+    version: 2,
+    parts,
+  };
 
   return {
     ok: true,
@@ -109,8 +145,9 @@ export function validateCreatePageBody(
       authorName,
       promptText: rawPrompt,
       durationSec,
-      strokes: strokeCheck.strokes,
-      strokesJson: JSON.stringify(strokeCheck.strokes),
+      parts,
+      strokeCount,
+      strokesJson: JSON.stringify(serialized),
     },
   };
 }
@@ -178,7 +215,7 @@ export async function insertPageIntoRoom(
         ${payload.authorName},
         ${payload.promptText},
         ${payload.strokesJson}::jsonb,
-        ${payload.strokes.length},
+        ${payload.strokeCount},
         ${payload.durationSec},
         '9999-12-31T23:59:59.000Z'::timestamptz
       )

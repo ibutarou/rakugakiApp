@@ -1,18 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DrawingCanvas } from "@/components/DrawingCanvas";
 import { MemberTileCanvas } from "@/components/MemberTileCanvas";
+import { PageComposeStage } from "@/components/PageComposeStage";
 import { PageReactionBar } from "@/components/PageReactionBar";
 import { ResultPanel } from "@/components/ResultPanel";
 import { ShareModal, type ShareTarget } from "@/components/ShareModal";
 import { Toolbar } from "@/components/Toolbar";
 import { TraceImageControls } from "@/components/TraceImageControls";
-import { useStrokePlayback } from "@/hooks/useStrokePlayback";
+import { usePagePlayback } from "@/hooks/useStrokePlayback";
 import { hasViewedPage, markPageAsViewed } from "@/lib/clientStorage";
+import { normalizePageParts } from "@/lib/pageParts";
 import type {
+  PageDrawingPart,
+  PagePartTransform,
   PlaybackSpeed,
   PlaybackStatus,
   SessionPhase,
@@ -29,6 +33,10 @@ import type {
 const SWIPE_THRESHOLD_PX = 48;
 
 export interface BlankPageControls {
+  editorMode: "draw" | "compose";
+  parts: PageDrawingPart[];
+  selectedPartId: string | null;
+  maxParts: number;
   phase: SessionPhase;
   remainingMs: number;
   strokes: Stroke[];
@@ -60,6 +68,14 @@ export interface BlankPageControls {
   onSubmitPage: () => void;
   onSelectTraceFile: (file: File | null) => void;
   onClearTraceImage: () => void;
+  onSelectPart: (partId: string | null, bringToFront?: boolean) => void;
+  onUpdatePartTransform: (
+    partId: string,
+    nextTransform: PagePartTransform,
+  ) => void;
+  onDeletePart: (partId: string) => void;
+  onStartAddPart: () => void;
+  onCancelAddPart: () => void;
 }
 
 export interface PageReactionControls {
@@ -107,7 +123,11 @@ function BookPageContent({
     markPageAsViewed(page.id);
   }, [page.id]);
 
-  const playback = useStrokePlayback(page.strokes, {
+  const pageParts = useMemo(
+    () => normalizePageParts(page.parts, page.strokes),
+    [page.parts, page.strokes],
+  );
+  const playback = usePagePlayback(pageParts, {
     autoPlay: shouldAutoPlay,
     onComplete: handlePlaybackComplete,
   });
@@ -142,7 +162,7 @@ function BookPageContent({
             <button
               type="button"
               onClick={onOpenShare}
-              disabled={page.strokes.length === 0 || isDeletingPage}
+              disabled={pageParts.length === 0 || isDeletingPage}
               aria-label={`${page.name}のページをSNSへシェア`}
               title="シェア"
               className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E9F0E6] text-[#3E5E42] transition hover:bg-[#DCE8D8] active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
@@ -199,6 +219,7 @@ function BookPageContent({
         <MemberTileCanvas
           memberName={page.name}
           strokes={page.strokes}
+          parts={pageParts}
           displayTimeMs={playback.currentTimeMs ?? undefined}
           emptyMessage="線はまだ描かれませんでした"
         />
@@ -241,6 +262,76 @@ function BlankDrawingPageContent({
   const isUrgent =
     blankPage.phase === "drawing" && blankPage.remainingMs <= 5000;
 
+  if (blankPage.editorMode === "compose") {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {/* 配置ステージ用の最小限のパーツ選択・枚数インジケータ */}
+        <div className="flex min-h-7 shrink-0 items-center justify-between gap-2">
+          <div className="flex items-center gap-1">
+            {blankPage.parts.length >= 2 &&
+              blankPage.parts.map((part, idx) => {
+                const isSelected = part.id === blankPage.selectedPartId;
+                return (
+                  <button
+                    key={part.id}
+                    type="button"
+                    disabled={blankPage.isSubmitting}
+                    onClick={() => blankPage.onSelectPart(part.id, true)}
+                    aria-label={`${idx + 1}枚目の絵を選択して手前に表示`}
+                    aria-pressed={isSelected}
+                    className={`flex h-6 min-w-6 items-center justify-center rounded-full px-2 text-[11px] font-bold tabular-nums transition active:scale-95 ${
+                      isSelected
+                        ? "bg-[#6A8EAE] text-white"
+                        : "bg-[#EFE7DA]/85 text-[#5E5348] hover:bg-[#E7DAC7]"
+                    }`}
+                  >
+                    {idx + 1}
+                  </button>
+                );
+              })}
+          </div>
+
+          <span className="rounded-full bg-[#EFE7DA]/80 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-[#7A6D60]">
+            {blankPage.parts.length}/{blankPage.maxParts}
+          </span>
+        </div>
+
+        {/* 中央のページ配置ステージ */}
+        <div className="flex min-h-0 flex-1 items-center justify-center py-1.5 sm:py-2">
+          <PageComposeStage
+            compact
+            parts={blankPage.parts}
+            selectedPartId={blankPage.selectedPartId}
+            playbackStatus={blankPage.playbackStatus}
+            playbackTimeMs={blankPage.playbackTimeMs}
+            playbackProgress={blankPage.playbackProgress}
+            disabled={blankPage.isSubmitting}
+            onSelectPart={blankPage.onSelectPart}
+            onUpdatePartTransform={blankPage.onUpdatePartTransform}
+            onDeletePart={blankPage.onDeletePart}
+          />
+        </div>
+
+        {/* 下部: 追加・投稿・再生・シェア・描き直す */}
+        <ResultPanel
+          hasAnyStrokes={blankPage.parts.length > 0}
+          partCount={blankPage.parts.length}
+          maxParts={blankPage.maxParts}
+          onAddPart={blankPage.onStartAddPart}
+          playbackStatus={blankPage.playbackStatus}
+          onTogglePlayback={blankPage.onTogglePlayback}
+          onReplay={blankPage.onReplay}
+          onReset={blankPage.onReset}
+          isSharedRoom
+          isSubmitting={blankPage.isSubmitting}
+          submitError={blankPage.submitError}
+          onSubmitPage={blankPage.onSubmitPage}
+          onOpenShare={onOpenShare}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* 下絵コントロールとカウントダウン（終了時は非表示） */}
@@ -258,6 +349,22 @@ function BlankDrawingPageContent({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {blankPage.parts.length > 0 && blankPage.phase === "waiting" && (
+              <button
+                type="button"
+                onClick={blankPage.onCancelAddPart}
+                className="rounded-full bg-[#EFE7DA]/85 px-2.5 py-1 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
+              >
+                ← 台紙へ
+              </button>
+            )}
+
+            {blankPage.parts.length > 0 && (
+              <span className="rounded-full bg-[#EFE7DA]/70 px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#7A6D60]">
+                {blankPage.parts.length + 1}/{blankPage.maxParts}
+              </span>
+            )}
+
             {blankPage.phase === "drawing" && (
               <button
                 type="button"
@@ -461,7 +568,10 @@ export function BookPageView({
     isDeletingPage ||
     isLeavingRoom ||
     isLoadingOlder;
-  const isDrawingNow = isBlankPage && blankPage.phase === "drawing";
+  const isDrawingNow =
+    isBlankPage &&
+    blankPage.editorMode === "draw" &&
+    blankPage.phase === "drawing";
   const hasOpenConfirmDialog =
     deleteTargetPage !== null || isLeaveConfirmOpen;
   const canPrev = !isNavigationLocked && !hasOpenConfirmDialog && safeSlotIndex > 0;
@@ -829,9 +939,15 @@ export function BookPageView({
           <BlankDrawingPageContent
             blankPage={blankPage}
             onOpenShare={() => {
-              if (blankPage.strokes.length === 0) return;
+              if (
+                blankPage.parts.length === 0 &&
+                blankPage.strokes.length === 0
+              ) {
+                return;
+              }
               setShareTarget({
                 strokes: blankPage.strokes,
+                parts: blankPage.parts,
                 authorName: blankPage.authorName.trim() || undefined,
                 roomName,
                 sourceLabel: "白紙ページ",
@@ -855,9 +971,14 @@ export function BookPageView({
                   : undefined
               }
               onOpenShare={() => {
-                if (currentArtworkPage.strokes.length === 0) return;
+                const pageParts = normalizePageParts(
+                  currentArtworkPage.parts,
+                  currentArtworkPage.strokes,
+                );
+                if (pageParts.length === 0) return;
                 setShareTarget({
                   strokes: currentArtworkPage.strokes,
+                  parts: pageParts,
                   authorName: currentArtworkPage.name,
                   roomName,
                   sourceLabel: `p.${currentArtworkPage.pageNumber} ${currentArtworkPage.name}`,
