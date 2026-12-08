@@ -32,6 +32,31 @@ export interface Stroke {
   authorId?: string;
 }
 
+/** ページ台紙上に配置された1パーツの変換パラメータ */
+export interface PagePartTransform {
+  /** 台紙上の基準中心 X（台紙幅に対する割合。デフォルト 0.5） */
+  x: number;
+  /** 台紙上の基準中心 Y（台紙高さに対する割合。デフォルト 0.5） */
+  y: number;
+  /** 拡大率（1.0 = 等倍） */
+  scale: number;
+  /** 回転角（ラジアン、時計回り正） */
+  rotation: number;
+}
+
+/** 1ページを構成する1回分（20秒）の描画パーツ */
+export interface PageDrawingPart {
+  id: string;
+  strokes: Stroke[];
+  transform: PagePartTransform;
+}
+
+/** DB の strokes JSONB カラムに保存する複数パーツ対応フォーマット */
+export interface SerializedPageDrawingV2 {
+  version: 2;
+  parts: PageDrawingPart[];
+}
+
 /** お絵描きセッションの進行状態 */
 export type SessionPhase = "waiting" | "drawing" | "finished";
 

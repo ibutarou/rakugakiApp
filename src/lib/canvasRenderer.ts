@@ -1,5 +1,11 @@
 import { getStroke } from "perfect-freehand";
-import type { CanvasViewport, Stroke, StrokePoint } from "@/types/drawing";
+import { buildPartPlaybackTimeline, resolvePartMaxTimeMs } from "@/lib/pageParts";
+import type {
+  CanvasViewport,
+  PageDrawingPart,
+  Stroke,
+  StrokePoint,
+} from "@/types/drawing";
 
 export const DEFAULT_VIEWPORT: CanvasViewport = {
   scale: 1,
@@ -158,6 +164,77 @@ export function renderStrokes(
     renderStroke(ctx, stroke, width, height, maxTimeMs);
   }
   ctx.restore();
+}
+
+/**
+ * 単一パーツの配置変換（中心位置・回転・拡大縮小）を適用してストロークを描画する。
+ */
+export function renderPagePart(
+  ctx: CanvasRenderingContext2D,
+  part: PageDrawingPart,
+  width: number,
+  height: number,
+  maxTimeMs?: number,
+): void {
+  if (width <= 0 || height <= 0 || part.strokes.length === 0) return;
+
+  const { x, y, scale, rotation } = part.transform;
+  ctx.save();
+  ctx.translate(x * width, y * height);
+  if (rotation !== 0) {
+    ctx.rotate(rotation);
+  }
+  if (scale !== 1) {
+    ctx.scale(scale, scale);
+  }
+  ctx.translate(-width / 2, -height / 2);
+
+  for (const stroke of part.strokes) {
+    renderStroke(ctx, stroke, width, height, maxTimeMs);
+  }
+  ctx.restore();
+}
+
+/**
+ * 背景クリアを行わずに複数パーツを配置順（背面→前面）に描画する。
+ * シェア画像・動画フレームなど既存背景の上へ重ねて描く用途向け。
+ */
+export function drawPageParts(
+  ctx: CanvasRenderingContext2D,
+  parts: PageDrawingPart[],
+  width: number,
+  height: number,
+  timelineTimeMs?: number,
+): void {
+  if (width <= 0 || height <= 0 || parts.length === 0) return;
+
+  if (timelineTimeMs === undefined || !Number.isFinite(timelineTimeMs)) {
+    for (const part of parts) {
+      renderPagePart(ctx, part, width, height);
+    }
+    return;
+  }
+
+  const timeline = buildPartPlaybackTimeline(parts);
+  for (const entry of timeline.entries) {
+    const partMaxTimeMs = resolvePartMaxTimeMs(entry, timelineTimeMs);
+    if (partMaxTimeMs === null) continue;
+    renderPagePart(ctx, entry.part, width, height, partMaxTimeMs);
+  }
+}
+
+/**
+ * キャンバスをクリアした上で、複数パーツを配置順（背面→前面）に描画する。
+ */
+export function renderPageParts(
+  ctx: CanvasRenderingContext2D,
+  parts: PageDrawingPart[],
+  width: number,
+  height: number,
+  timelineTimeMs?: number,
+): void {
+  ctx.clearRect(0, 0, width, height);
+  drawPageParts(ctx, parts, width, height, timelineTimeMs);
 }
 
 /** 下絵レイヤーの不透明度 */

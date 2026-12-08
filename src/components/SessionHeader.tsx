@@ -12,6 +12,10 @@ interface SessionHeaderProps {
   roomName?: string;
   isFreeCanvas?: boolean;
   showHomeLink?: boolean;
+  hideTimer?: boolean;
+  canReturnToStage?: boolean;
+  onReturnToStage?: () => void;
+  partProgressLabel?: string;
   hasTraceImage?: boolean;
   isTraceImageLoading?: boolean;
   traceImageError?: string | null;
@@ -27,6 +31,10 @@ export function SessionHeader({
   roomName = "らくがきタイマー",
   isFreeCanvas = false,
   showHomeLink = true,
+  hideTimer = false,
+  canReturnToStage = false,
+  onReturnToStage,
+  partProgressLabel,
   hasTraceImage = false,
   isTraceImageLoading = false,
   traceImageError = null,
@@ -35,6 +43,7 @@ export function SessionHeader({
 }: SessionHeaderProps) {
   const remainingSec = Math.ceil(remainingMs / 1000);
   const isUrgent = phase === "drawing" && remainingMs <= 5000;
+  const showDrawingControls = !hideTimer && phase !== "finished";
 
   return (
     <header
@@ -98,8 +107,24 @@ export function SessionHeader({
           </h1>
         </div>
 
-        {phase !== "finished" && (
+        {showDrawingControls && (
           <div className="flex shrink-0 items-center gap-1.5">
+            {canReturnToStage && onReturnToStage && phase === "waiting" && (
+              <button
+                type="button"
+                onClick={onReturnToStage}
+                className="rounded-full bg-[#EFE7DA]/85 px-2.5 py-1 text-xs font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
+              >
+                ← 台紙へ
+              </button>
+            )}
+
+            {partProgressLabel && (
+              <span className="rounded-full bg-[#EFE7DA]/70 px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#7A6D60]">
+                {partProgressLabel}
+              </span>
+            )}
+
             {phase === "drawing" && (
               <button
                 type="button"
@@ -128,7 +153,7 @@ export function SessionHeader({
       </div>
 
       {/* 2行目: 下絵コントロール（描画待機中・描画中のみ） */}
-      {phase !== "finished" && onSelectTraceFile && onClearTraceImage && (
+      {showDrawingControls && onSelectTraceFile && onClearTraceImage && (
         <div className="mt-1.5 flex min-h-7 items-center">
           <TraceImageControls
             hasTraceImage={hasTraceImage}
@@ -141,7 +166,7 @@ export function SessionHeader({
         </div>
       )}
 
-      {traceImageError && phase !== "finished" && (
+      {traceImageError && showDrawingControls && (
         <p role="alert" className="mt-1 text-[11px] font-bold text-[#A54428]">
           {traceImageError}
         </p>

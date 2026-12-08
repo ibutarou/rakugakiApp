@@ -1,4 +1,4 @@
-import type { Stroke } from "@/types/drawing";
+import type { PageDrawingPart, Stroke } from "@/types/drawing";
 import type { PageReactionRecord } from "@/types/reaction";
 
 /** APIエラー種別 */
@@ -39,6 +39,7 @@ export interface DrawingPageRecord {
   authorName: string;
   promptText: string;
   strokes: Stroke[];
+  parts: PageDrawingPart[];
   strokeCount: number;
   durationSec: number;
   createdAt: string;
@@ -76,7 +77,8 @@ export interface CreateRoomInput {
 export interface CreatePageInput {
   authorName?: string;
   promptText: string;
-  strokes: Stroke[];
+  strokes?: Stroke[];
+  parts?: PageDrawingPart[];
   durationSec?: number;
 }
 
