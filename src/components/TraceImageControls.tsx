@@ -35,7 +35,7 @@ export function TraceImageControls({
   };
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+    <div className="flex h-7 min-w-0 flex-nowrap items-center gap-1 overflow-x-auto sm:gap-1.5">
       <input
         ref={galleryInputRef}
         type="file"
@@ -62,7 +62,7 @@ export function TraceImageControls({
             type="button"
             disabled={isLoading}
             onClick={() => galleryInputRef.current?.click()}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EFE7DA]/90 px-2.5 py-1 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:opacity-50"
+            className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#EFE7DA]/90 px-2 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:opacity-50 sm:px-2.5"
           >
             <svg
               viewBox="0 0 24 24"
@@ -93,7 +93,7 @@ export function TraceImageControls({
             onClick={() => cameraInputRef.current?.click()}
             aria-label="カメラで撮影して下絵にする"
             title="カメラで撮影"
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EFE7DA]/90 px-2.5 py-1 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:opacity-50"
+            className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#EFE7DA]/90 px-2 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:opacity-50 sm:px-2.5"
           >
             <svg
               viewBox="0 0 24 24"
@@ -117,7 +117,7 @@ export function TraceImageControls({
             <button
               type="button"
               onClick={onClear}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F5E4DC]/90 px-2.5 py-1 text-[11px] font-bold text-[#A55237] transition hover:bg-[#EED5C9] active:scale-95"
+              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#F5E4DC]/90 px-2 text-[11px] font-bold text-[#A55237] transition hover:bg-[#EED5C9] active:scale-95 sm:px-2.5"
             >
               <svg
                 viewBox="0 0 24 24"
@@ -140,7 +140,7 @@ export function TraceImageControls({
         <button
           type="button"
           onClick={onClear}
-          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F5E4DC]/90 px-2.5 py-1 text-[11px] font-bold text-[#A55237] transition hover:bg-[#EED5C9] active:scale-95"
+          className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#F5E4DC]/90 px-2 text-[11px] font-bold text-[#A55237] transition hover:bg-[#EED5C9] active:scale-95 sm:px-2.5"
         >
           <svg
             viewBox="0 0 24 24"
@@ -158,7 +158,7 @@ export function TraceImageControls({
           <span>下絵を消す</span>
         </button>
       ) : (
-        <span className="truncate text-xs font-bold text-[#6E6256]">
+        <span className="inline-flex h-7 items-center truncate text-xs font-bold text-[#6E6256]">
           いまを描こう
         </span>
       )}

@@ -301,18 +301,23 @@ export function RakugakiApp({
         />
       ) : (
         <div className="mt-auto shrink-0 border-t border-[#E6DDD0] pt-2.5">
-          {session.phase === "waiting" && (
-            <div className="mb-2 flex items-center gap-1.5 text-xs text-[#7A6D60]">
-              <span className="shrink-0 rounded-full bg-[#E9F0E6] px-2 py-0.5 text-[10px] font-bold text-[#4E6E52]">
-                20秒（固定）
-              </span>
-              <span className="truncate font-medium">
-                {trace.image
-                  ? "下絵をなぞり始めるとタイマー開始"
-                  : "描き始めるとタイマー開始"}
-              </span>
-            </div>
-          )}
+          <div
+            aria-hidden={session.phase !== "waiting"}
+            className={`mb-2 flex items-center gap-1.5 text-xs text-[#7A6D60] ${
+              session.phase === "waiting"
+                ? ""
+                : "pointer-events-none invisible select-none"
+            }`}
+          >
+            <span className="shrink-0 rounded-full bg-[#E9F0E6] px-2 py-0.5 text-[10px] font-bold text-[#4E6E52]">
+              20秒（固定）
+            </span>
+            <span className="truncate font-medium">
+              {trace.image
+                ? "下絵をなぞり始めるとタイマー開始"
+                : "描き始めるとタイマー開始"}
+            </span>
+          </div>
 
           <Toolbar
             selectedColor={selectedColor}

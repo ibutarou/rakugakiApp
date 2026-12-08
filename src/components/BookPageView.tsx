@@ -159,7 +159,7 @@ function BlankDrawingPageContent({ blankPage }: BlankDrawingPageContentProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* 下絵コントロールと20秒カウントダウン */}
-      <div className="flex shrink-0 items-center justify-between gap-2">
+      <div className="flex min-h-7 shrink-0 items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
           {blankPage.phase !== "finished" ? (
             <TraceImageControls
@@ -171,7 +171,7 @@ function BlankDrawingPageContent({ blankPage }: BlankDrawingPageContentProps) {
               onClear={blankPage.onClearTraceImage}
             />
           ) : (
-            <span className="text-xs font-bold text-[#6E6256]">
+            <span className="inline-flex h-7 items-center text-xs font-bold text-[#6E6256]">
               20秒のらくがき
             </span>
           )}
@@ -254,18 +254,23 @@ function BlankDrawingPageContent({ blankPage }: BlankDrawingPageContentProps) {
         />
       ) : (
         <div className="shrink-0 pt-1">
-          {blankPage.phase === "waiting" && (
-            <div className="mb-1.5 flex items-center gap-1.5 text-xs text-[#7A6D60]">
-              <span className="shrink-0 rounded-full bg-[#E9F0E6] px-2 py-0.5 text-[10px] font-bold text-[#4E6E52]">
-                20秒（固定）
-              </span>
-              <span className="truncate font-medium">
-                {blankPage.traceImage
-                  ? "下絵をなぞり始めるとタイマー開始"
-                  : "描き始めるとタイマー開始"}
-              </span>
-            </div>
-          )}
+          <div
+            aria-hidden={blankPage.phase !== "waiting"}
+            className={`mb-1.5 flex items-center gap-1.5 text-xs text-[#7A6D60] ${
+              blankPage.phase === "waiting"
+                ? ""
+                : "pointer-events-none invisible select-none"
+            }`}
+          >
+            <span className="shrink-0 rounded-full bg-[#E9F0E6] px-2 py-0.5 text-[10px] font-bold text-[#4E6E52]">
+              20秒（固定）
+            </span>
+            <span className="truncate font-medium">
+              {blankPage.traceImage
+                ? "下絵をなぞり始めるとタイマー開始"
+                : "描き始めるとタイマー開始"}
+            </span>
+          </div>
 
           <Toolbar
             selectedColor={blankPage.selectedColor}
@@ -780,8 +785,13 @@ export function BookPageView({
           </button>
         </div>
 
-        {totalSlots > 1 && !isDrawingNow && (
-          <p className="mt-1 text-center text-[10px] font-medium text-[#9A8C7D]">
+        {totalSlots > 1 && (
+          <p
+            aria-hidden={isDrawingNow}
+            className={`mt-1 text-center text-[10px] font-medium text-[#9A8C7D] ${
+              isDrawingNow ? "pointer-events-none invisible select-none" : ""
+            }`}
+          >
             左右スワイプ・矢印キーでページをめくれます
           </p>
         )}

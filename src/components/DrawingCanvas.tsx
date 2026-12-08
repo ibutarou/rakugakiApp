@@ -127,27 +127,31 @@ export function DrawingCanvas({
 
     const syncCanvasSize = () => {
       const rect = container.getBoundingClientRect();
-      const width = Math.max(1, Math.floor(rect.width));
-      const height = Math.max(1, Math.floor(rect.height));
+      const width = rect.width > 0 ? rect.width : 1;
+      const height = rect.height > 0 ? rect.height : 1;
       const dpr = window.devicePixelRatio || 1;
+      const pixelWidth = Math.max(1, Math.round(width * dpr));
+      const pixelHeight = Math.max(1, Math.round(height * dpr));
+      const scaleX = pixelWidth / width;
+      const scaleY = pixelHeight / height;
 
       canvasSizeRef.current = { width, height };
 
       if (traceCanvas) {
-        traceCanvas.width = Math.round(width * dpr);
-        traceCanvas.height = Math.round(height * dpr);
+        traceCanvas.width = pixelWidth;
+        traceCanvas.height = pixelHeight;
         const traceCtx = traceCanvas.getContext("2d");
         if (traceCtx) {
-          traceCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          traceCtx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
         }
       }
 
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
 
       const ctx = canvas.getContext("2d");
       if (ctx) {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
       }
       drawTraceLayerRef.current();
       drawCanvasRef.current();
