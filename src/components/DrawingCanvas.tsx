@@ -745,49 +745,29 @@ export function DrawingCanvas({
         strokes.length === 0 &&
         activeStroke === null &&
         !activeTraceImage && (
-          <div className="pointer-events-none absolute inset-0 flex select-none flex-col items-center justify-center gap-1 p-4 text-center">
-            <p className="text-base font-bold tracking-wide text-[#9A8C7D]/60 sm:text-lg">
+          <div className="pointer-events-none absolute inset-0 flex select-none items-center justify-center p-4 text-center">
+            <p className="text-sm font-medium tracking-wide text-[#A89A8B]/65 sm:text-base">
               いま何してる？
-            </p>
-            <p className="text-[11px] font-medium text-[#A89A8B]/75 sm:text-xs">
-              今の気分を描こう・描き始めると20秒スタート
             </p>
           </div>
         )}
-
-      {/* 終了後の控えめなロック表示 */}
-      {phase === "finished" && !isPlaybackActive && (
-        <div className="pointer-events-none absolute right-2.5 top-2.5 flex items-center justify-end">
-          <span className="rounded-full bg-[#FAECE6]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#B85B3C]">
-            描画ロック中
-          </span>
-        </div>
-      )}
 
       {/* 1本も描かれずに終了した場合の案内 */}
       {phase === "finished" && strokes.length === 0 && !isPlaybackActive && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
           <p className="rounded-xl bg-[#EFE7DA]/85 px-3.5 py-2 text-xs font-medium text-[#7A6D60] sm:text-sm">
-            線はまだ描かれませんでした。「もう1回描く」からやり直せます。
+            線が描かれませんでした
           </p>
         </div>
       )}
 
-      {/* 再生中・一時停止中のプログレスバー */}
+      {/* 再生中・一時停止中の控えめなプログレスバー */}
       {phase === "finished" && isPlaybackActive && (
-        <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-full bg-[#EDF3F8]/95 px-3 py-1 sm:inset-x-4">
-          <span className="text-[11px] font-bold text-[#4C6D8A]">
-            {playbackStatus === "paused" ? "一時停止" : "再生中"}
-          </span>
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#D8E5F0]">
-            <div
-              className="h-full rounded-full bg-[#6A8EAE] transition-[width] duration-75"
-              style={{ width: `${Math.round(playbackProgress * 100)}%` }}
-            />
-          </div>
-          <span className="w-8 text-right text-[11px] font-bold tabular-nums text-[#4C6D8A]">
-            {Math.round(playbackProgress * 100)}%
-          </span>
+        <div className="pointer-events-none absolute inset-x-4 bottom-3 h-1 overflow-hidden rounded-full bg-[#D8E5F0]/80 sm:inset-x-5">
+          <div
+            className="h-full rounded-full bg-[#6A8EAE] transition-[width] duration-75"
+            style={{ width: `${Math.round(playbackProgress * 100)}%` }}
+          />
         </div>
       )}
     </div>

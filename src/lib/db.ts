@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import { NextResponse } from "next/server";
+import { isReactionKind } from "@/constants/reactions";
 import type { Stroke } from "@/types/drawing";
+import type { PageReactionRecord } from "@/types/reaction";
 import type {
   ApiErrorCode,
   ApiErrorPayload,
@@ -104,6 +106,27 @@ export async function ensureSchema(): Promise<void> {
         CREATE INDEX IF NOT EXISTS idx_drawing_pages_expires_at
           ON drawing_pages (expires_at)
       `;
+
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_drawing_pages_room_created_id
+          ON drawing_pages (room_id, created_at DESC, id DESC)
+      `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS page_reactions (
+          id TEXT PRIMARY KEY,
+          page_id TEXT NOT NULL REFERENCES drawing_pages(id) ON DELETE CASCADE,
+          kind VARCHAR(16) NOT NULL CHECK (kind IN ('like', 'heart', 'laugh', 'cry', 'question', 'clap', 'free')),
+          author_name VARCHAR(24) NOT NULL,
+          strokes JSONB NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_page_reactions_page_created
+          ON page_reactions (page_id, created_at ASC)
+      `;
     })().catch((error) => {
       schemaReadyPromise = null;
       throw error;
@@ -177,6 +200,8 @@ export interface RoomRow {
   ttl_hours: number;
   active_page_count?: number;
   created_at: string | Date;
+  updated_at?: string | Date;
+  latest_page_at?: string | Date | null;
 }
 
 export interface DrawingPageRow {
@@ -191,6 +216,15 @@ export interface DrawingPageRow {
   expires_at: string | Date;
 }
 
+export interface PageReactionRow {
+  id: string;
+  page_id: string;
+  kind: string;
+  author_name: string;
+  strokes: unknown;
+  created_at: string | Date;
+}
+
 export function mapRoomRow(row: RoomRow): RoomSummary {
   return {
     id: row.id,
@@ -200,10 +234,28 @@ export function mapRoomRow(row: RoomRow): RoomSummary {
     ttlHours: Number(row.ttl_hours) || 24,
     activePageCount: Number(row.active_page_count ?? 0) || 0,
     createdAt: toIsoString(row.created_at),
+    updatedAt: row.updated_at
+      ? toIsoString(row.updated_at)
+      : toIsoString(row.created_at),
+    latestPageAt: row.latest_page_at ? toIsoString(row.latest_page_at) : null,
   };
 }
 
-export function mapDrawingPageRow(row: DrawingPageRow): DrawingPageRecord {
+export function mapPageReactionRow(row: PageReactionRow): PageReactionRecord {
+  return {
+    id: row.id,
+    pageId: row.page_id,
+    kind: isReactionKind(row.kind) ? row.kind : "free",
+    authorName: row.author_name,
+    strokes: parseStrokesColumn(row.strokes),
+    createdAt: toIsoString(row.created_at),
+  };
+}
+
+export function mapDrawingPageRow(
+  row: DrawingPageRow,
+  reactions: PageReactionRecord[] = [],
+): DrawingPageRecord {
   const strokes = parseStrokesColumn(row.strokes);
   return {
     id: row.id,
@@ -215,6 +267,7 @@ export function mapDrawingPageRow(row: DrawingPageRow): DrawingPageRecord {
     durationSec: Number(row.duration_sec) || 20,
     createdAt: toIsoString(row.created_at),
     expiresAt: toIsoString(row.expires_at),
+    reactions,
   };
 }
 
@@ -237,26 +290,42 @@ export function jsonApiError(
 }
 
 /**
+ * データベース関連の例外を安全な日本語エラーペイロードへ変換する。
+ * 接続文字列や秘密情報は返却しない。
+ */
+export function toApiErrorPayload(error: unknown): {
+  status: number;
+  error: ApiErrorPayload["error"];
+} {
+  if (error instanceof DatabaseNotConfiguredError) {
+    return {
+      status: 503,
+      error: {
+        code: "DB_NOT_CONFIGURED",
+        message: error.message,
+        hint: "プロジェクト直下の .env.local に DATABASE_URL を設定し、サーバーを再起動してください（詳細は .env.example と db/schema.sql を参照）。",
+      },
+    };
+  }
+
+  console.error("[Neon DB Error]", error);
+  return {
+    status: 503,
+    error: {
+      code: "DB_ERROR",
+      message: "データベースへの接続に時間がかかっているか、一時的に失敗しました。",
+      hint: "Neonのコールドスタート中の場合は数秒待ってから再試行してください。.env.local の DATABASE_URL もあわせてご確認ください。",
+    },
+  };
+}
+
+/**
  * データベース関連の例外を安全な日本語エラーレスポンスへ変換する。
  * 接続文字列や秘密情報は返却しない。
  */
 export function toApiErrorResponse(
   error: unknown,
 ): NextResponse<ApiErrorPayload> {
-  if (error instanceof DatabaseNotConfiguredError) {
-    return jsonApiError(
-      503,
-      "DB_NOT_CONFIGURED",
-      error.message,
-      "プロジェクト直下の .env.local に DATABASE_URL を設定し、サーバーを再起動してください（詳細は .env.example と db/schema.sql を参照）。",
-    );
-  }
-
-  console.error("[Neon DB Error]", error);
-  return jsonApiError(
-    503,
-    "DB_ERROR",
-    "データベースへの接続に時間がかかっているか、一時的に失敗しました。",
-    "Neonのコールドスタート中の場合は数秒待ってから再試行してください。.env.local の DATABASE_URL もあわせてご確認ください。",
-  );
+  const { status, error: payload } = toApiErrorPayload(error);
+  return jsonApiError(status, payload.code, payload.message, payload.hint);
 }

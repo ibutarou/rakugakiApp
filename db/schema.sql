@@ -1,4 +1,4 @@
--- らくがきタイマー（アカウント不要・時間経過で消える共有ルーム）用スキーマ
+-- らくがきタイマー（アカウント不要・描いた絵がずっと残る共有ルーム）用スキーマ
 -- Neon Postgres の SQL Editor または初期化スクリプトから実行できます（API初回アクセス時にも自動作成されます）。
 
 CREATE TABLE IF NOT EXISTS rooms (
@@ -32,5 +32,19 @@ CREATE INDEX IF NOT EXISTS idx_drawing_pages_room_active
 CREATE INDEX IF NOT EXISTS idx_drawing_pages_expires_at
   ON drawing_pages (expires_at);
 
--- 期限切れページの物理削除クエリ（定期クリーンアップや /api/cleanup から実行）
--- DELETE FROM drawing_pages WHERE expires_at <= NOW();
+CREATE INDEX IF NOT EXISTS idx_drawing_pages_room_created_id
+  ON drawing_pages (room_id, created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS page_reactions (
+  id TEXT PRIMARY KEY,
+  page_id TEXT NOT NULL REFERENCES drawing_pages(id) ON DELETE CASCADE,
+  kind VARCHAR(16) NOT NULL CHECK (kind IN ('like', 'heart', 'laugh', 'cry', 'question', 'clap', 'free')),
+  author_name VARCHAR(24) NOT NULL,
+  strokes JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_page_reactions_page_created
+  ON page_reactions (page_id, created_at ASC);
+
+-- 過去ページは削除せず永続蓄積する運用へ移行済み（ttl_hours / expires_at は互換性のため保持）

@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DrawingCanvas } from "@/components/DrawingCanvas";
 import { MemberTileCanvas } from "@/components/MemberTileCanvas";
+import { PageReactionBar } from "@/components/PageReactionBar";
 import { ResultPanel } from "@/components/ResultPanel";
+import { ShareModal, type ShareTarget } from "@/components/ShareModal";
 import { Toolbar } from "@/components/Toolbar";
 import { TraceImageControls } from "@/components/TraceImageControls";
 import { useStrokePlayback } from "@/hooks/useStrokePlayback";
@@ -17,33 +20,13 @@ import type {
   StrokePoint,
 } from "@/types/drawing";
 import type { BookPage } from "@/types/member";
+import type {
+  ReactionKind,
+  ReactionPresetId,
+  ReactionPresetMap,
+} from "@/types/reaction";
 
 const SWIPE_THRESHOLD_PX = 48;
-
-function getVisiblePageIndices(
-  total: number,
-  current: number,
-): Array<number | "ellipsis"> {
-  if (total <= 7) {
-    return Array.from({ length: total }, (_, i) => i);
-  }
-
-  const items: Array<number | "ellipsis"> = [0];
-  const windowStart = Math.max(1, Math.min(current - 1, total - 4));
-  const windowEnd = Math.min(total - 2, Math.max(current + 1, 3));
-
-  if (windowStart > 1) {
-    items.push("ellipsis");
-  }
-  for (let i = windowStart; i <= windowEnd; i += 1) {
-    items.push(i);
-  }
-  if (windowEnd < total - 2) {
-    items.push("ellipsis");
-  }
-  items.push(total - 1);
-  return items;
-}
 
 export interface BlankPageControls {
   phase: SessionPhase;
@@ -74,22 +57,51 @@ export interface BlankPageControls {
   onSelectSize: (sizeRatio: number) => void;
   onTogglePlayback: () => void;
   onReplay: () => void;
-  onSelectSpeed: (speed: PlaybackSpeed) => void;
-  onChangeAuthorName: (name: string) => void;
   onSubmitPage: () => void;
   onSelectTraceFile: (file: File | null) => void;
   onClearTraceImage: () => void;
 }
 
+export interface PageReactionControls {
+  presets: ReactionPresetMap;
+  myPageReactions: Record<string, string>;
+  isSubmitting: boolean;
+  submittingKey: string | null;
+  errorMessage: string | null;
+  onClearError: () => void;
+  onSavePreset: (presetId: ReactionPresetId, strokes: Stroke[]) => void;
+  onSendReaction: (
+    pageId: string,
+    kind: ReactionKind,
+    strokes: Stroke[],
+  ) => Promise<boolean>;
+  onSaveAndSendPreset: (
+    pageId: string,
+    presetId: ReactionPresetId,
+    strokes: Stroke[],
+  ) => Promise<boolean>;
+  onDeleteReaction: (pageId: string, reactionId: string) => Promise<boolean>;
+}
+
 interface BookPageContentProps {
   page: BookPage;
+  reactionControls?: PageReactionControls;
+  isDeletingPage?: boolean;
+  onOpenShare: () => void;
+  onRequestDelete?: (page: BookPage) => void;
 }
 
 /**
  * 絵本の1ページ分の描画内容と初回閲覧時の自動軌跡再生。
  * page.id ごとにマウントし直すことでページめくり時に再生状態を初期化する。
  */
-function BookPageContent({ page }: BookPageContentProps) {
+function BookPageContent({
+  page,
+  reactionControls,
+  isDeletingPage = false,
+  onOpenShare,
+  onRequestDelete,
+}: BookPageContentProps) {
   const [shouldAutoPlay] = useState(() => !hasViewedPage(page.id));
   const handlePlaybackComplete = useCallback(() => {
     markPageAsViewed(page.id);
@@ -100,40 +112,90 @@ function BookPageContent({ page }: BookPageContentProps) {
     onComplete: handlePlaybackComplete,
   });
 
+  const timeLabel = page.dateTimeLabel || page.metaLabel;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* 投稿メタ情報 */}
       <div className="shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <span
               className={`max-w-[11rem] truncate rounded-full px-2.5 py-0.5 text-[11px] font-bold ${page.accentClass}`}
             >
               {page.name}
-              {page.isSelf ? "（あなた）" : ""}
             </span>
-            {page.metaLabel && (
-              <span className="shrink-0 text-[11px] font-medium text-[#8A7B6D]">
-                {page.metaLabel}
+            {timeLabel && (
+              <span className="truncate text-[11px] font-medium text-[#8A7B6D]">
+                {page.dateTimeLabel ? (
+                  <time dateTime={page.createdAt} className="tabular-nums">
+                    {page.dateTimeLabel}
+                  </time>
+                ) : (
+                  page.metaLabel
+                )}
               </span>
             )}
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {page.remainingLabel && (
-              <span className="rounded-full bg-[#F2E9DB] px-2 py-0.5 text-[10px] font-bold text-[#806238]">
-                {page.remainingLabel}
-              </span>
+            <button
+              type="button"
+              onClick={onOpenShare}
+              disabled={page.strokes.length === 0 || isDeletingPage}
+              aria-label={`${page.name}のページをSNSへシェア`}
+              title="シェア"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E9F0E6] text-[#3E5E42] transition hover:bg-[#DCE8D8] active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="h-3.5 w-3.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                <polyline points="16 6 12 2 8 6" />
+                <line x1="12" x2="12" y1="2" y2="15" />
+              </svg>
+            </button>
+
+            {page.isSelf && onRequestDelete && (
+              <button
+                type="button"
+                onClick={() => onRequestDelete(page)}
+                disabled={isDeletingPage || Boolean(reactionControls?.isSubmitting)}
+                aria-label={`p.${page.pageNumber}の自分のページを削除`}
+                title="削除"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F6E5DD] text-[#A54428] transition hover:bg-[#EED5CA] active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-3.5 w-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 6h18" />
+                  <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                  <path d="M10 11v6" />
+                  <path d="M14 11v6" />
+                </svg>
+              </button>
             )}
-            <span className="text-[11px] font-bold tabular-nums text-[#7A6D60]">
-              {page.strokes.length}画
-            </span>
           </div>
         </div>
       </div>
 
       {/* メインの枠なしイラスト */}
-      <div className="flex min-h-0 flex-1 items-center justify-center py-3 sm:py-4">
+      <div className="flex min-h-0 flex-1 items-center justify-center py-2 sm:py-3">
         <MemberTileCanvas
           memberName={page.name}
           strokes={page.strokes}
@@ -141,28 +203,50 @@ function BookPageContent({ page }: BookPageContentProps) {
           emptyMessage="線はまだ描かれませんでした"
         />
       </div>
+
+      {/* イラストを隠さない下部リアクション帯・選択パネル */}
+      {reactionControls && (
+        <PageReactionBar
+          pageId={page.id}
+          reactions={page.reactions}
+          presets={reactionControls.presets}
+          myReactionId={reactionControls.myPageReactions[page.id] ?? null}
+          isSubmitting={reactionControls.isSubmitting}
+          submittingKey={reactionControls.submittingKey}
+          errorMessage={reactionControls.errorMessage}
+          onClearError={reactionControls.onClearError}
+          onSavePreset={reactionControls.onSavePreset}
+          onSendReaction={reactionControls.onSendReaction}
+          onSaveAndSendPreset={reactionControls.onSaveAndSendPreset}
+          onDeleteReaction={reactionControls.onDeleteReaction}
+        />
+      )}
     </div>
   );
 }
 
 interface BlankDrawingPageContentProps {
   blankPage: BlankPageControls;
+  onOpenShare: () => void;
 }
 
 /**
  * 本の先頭に並ぶ「空いている白紙ページ」の描画・ツール操作エリア。
  */
-function BlankDrawingPageContent({ blankPage }: BlankDrawingPageContentProps) {
+function BlankDrawingPageContent({
+  blankPage,
+  onOpenShare,
+}: BlankDrawingPageContentProps) {
   const remainingSec = Math.ceil(blankPage.remainingMs / 1000);
   const isUrgent =
     blankPage.phase === "drawing" && blankPage.remainingMs <= 5000;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* 下絵コントロールと20秒カウントダウン */}
-      <div className="flex min-h-7 shrink-0 items-center justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          {blankPage.phase !== "finished" ? (
+      {/* 下絵コントロールとカウントダウン（終了時は非表示） */}
+      {blankPage.phase !== "finished" && (
+        <div className="flex min-h-7 shrink-0 items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
             <TraceImageControls
               hasTraceImage={blankPage.traceImage !== null}
               isLoading={blankPage.isTraceImageLoading}
@@ -171,39 +255,35 @@ function BlankDrawingPageContent({ blankPage }: BlankDrawingPageContentProps) {
               onSelectFile={blankPage.onSelectTraceFile}
               onClear={blankPage.onClearTraceImage}
             />
-          ) : (
-            <span className="inline-flex h-7 items-center text-xs font-bold text-[#6E6256]">
-              20秒のらくがき
-            </span>
-          )}
-        </div>
+          </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          {blankPage.phase === "drawing" && (
-            <button
-              type="button"
-              onClick={blankPage.onFinishEarly}
-              className="rounded-full bg-[#EFE7DA]/85 px-2.5 py-1 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
+          <div className="flex shrink-0 items-center gap-1.5">
+            {blankPage.phase === "drawing" && (
+              <button
+                type="button"
+                onClick={blankPage.onFinishEarly}
+                className="rounded-full bg-[#EFE7DA]/85 px-2.5 py-1 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
+              >
+                描き終える
+              </button>
+            )}
+
+            <div
+              aria-live="polite"
+              className={`flex min-w-[3.25rem] items-baseline justify-center gap-0.5 rounded-full px-2.5 py-1 font-bold tabular-nums transition-colors ${
+                isUrgent
+                  ? "animate-pulse bg-[#FCEAE3] text-[#C45230]"
+                  : "bg-[#EFE7DA]/90 text-[#3D352E]"
+              }`}
             >
-              描き終える
-            </button>
-          )}
-
-          <div
-            aria-live="polite"
-            className={`flex min-w-[3.5rem] items-baseline justify-center gap-0.5 rounded-full px-2.5 py-1 font-bold tabular-nums transition-colors ${
-              isUrgent
-                ? "animate-pulse bg-[#FCEAE3] text-[#C45230]"
-                : "bg-[#EFE7DA]/90 text-[#3D352E]"
-            }`}
-          >
-            <span className="text-sm leading-none sm:text-base">
-              {remainingSec}
-            </span>
-            <span className="text-[10px] font-medium text-[#7A6D60]">秒</span>
+              <span className="text-sm leading-none sm:text-base">
+                {remainingSec}
+              </span>
+              <span className="text-[10px] font-medium text-[#7A6D60]">秒</span>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {blankPage.traceImageError && blankPage.phase !== "finished" && (
         <p role="alert" className="mt-1 shrink-0 text-[11px] font-bold text-[#A54428]">
@@ -234,46 +314,22 @@ function BlankDrawingPageContent({ blankPage }: BlankDrawingPageContentProps) {
         />
       </div>
 
-      {/* 下部: タイマー案内・カラーパレット・ツール（終了後は投稿パネル） */}
+      {/* 下部: カラーパレット・ツール（終了後は投稿パネル） */}
       {blankPage.phase === "finished" ? (
         <ResultPanel
-          hideFooterNav
-          strokeCount={blankPage.strokes.length}
           hasAnyStrokes={blankPage.strokes.length > 0}
           playbackStatus={blankPage.playbackStatus}
-          playbackSpeed={blankPage.playbackSpeed}
-          playbackProgress={blankPage.playbackProgress}
           onTogglePlayback={blankPage.onTogglePlayback}
           onReplay={blankPage.onReplay}
-          onSelectSpeed={blankPage.onSelectSpeed}
           onReset={blankPage.onReset}
           isSharedRoom
-          authorName={blankPage.authorName}
-          onChangeAuthorName={blankPage.onChangeAuthorName}
           isSubmitting={blankPage.isSubmitting}
           submitError={blankPage.submitError}
           onSubmitPage={blankPage.onSubmitPage}
+          onOpenShare={onOpenShare}
         />
       ) : (
-        <div className="shrink-0 pt-1">
-          <div
-            aria-hidden={blankPage.phase !== "waiting"}
-            className={`mb-1.5 flex items-center gap-1.5 text-xs text-[#7A6D60] ${
-              blankPage.phase === "waiting"
-                ? ""
-                : "pointer-events-none invisible select-none"
-            }`}
-          >
-            <span className="shrink-0 rounded-full bg-[#E9F0E6] px-2 py-0.5 text-[10px] font-bold text-[#4E6E52]">
-              20秒（固定）
-            </span>
-            <span className="truncate font-medium">
-              {blankPage.traceImage
-                ? "下絵をなぞり始めるとタイマー開始"
-                : "描き始めるとタイマー開始"}
-            </span>
-          </div>
-
+        <div className="shrink-0 pt-1.5">
           <Toolbar
             selectedColor={blankPage.selectedColor}
             selectedSizeRatio={blankPage.selectedSizeRatio}
@@ -292,15 +348,26 @@ function BlankDrawingPageContent({ blankPage }: BlankDrawingPageContentProps) {
 interface BookPageViewProps {
   roomName: string;
   roomCode?: string;
-  ttlHours?: number;
   pages: BookPage[];
+  totalPageCount?: number;
+  hasMoreOlder?: boolean;
   activeSlotIndex: number;
-  hasMyArtwork: boolean;
   isRefreshing?: boolean;
+  isLoadingOlder?: boolean;
+  loadOlderError?: string | null;
+  isDeletingPage?: boolean;
   noticeMessage?: string | null;
   onDismissNotice?: () => void;
   onRefresh?: () => void;
+  onLoadOlderPages?: (options?: {
+    moveToPrevious?: boolean;
+  }) => Promise<void>;
   onSelectSlot: (nextIndex: number) => void;
+  onDeletePage?: (
+    pageId: string,
+  ) => Promise<{ ok: true } | { ok: false; message: string; hint?: string }>;
+  onLeaveRoom?: () => Promise<void>;
+  reactionControls?: PageReactionControls;
   blankPage: BlankPageControls;
 }
 
@@ -311,34 +378,107 @@ interface BookPageViewProps {
 export function BookPageView({
   roomName,
   roomCode,
-  ttlHours,
   pages,
+  totalPageCount,
+  hasMoreOlder = false,
   activeSlotIndex,
-  hasMyArtwork,
   isRefreshing = false,
+  isLoadingOlder = false,
+  loadOlderError = null,
+  isDeletingPage = false,
   noticeMessage,
   onDismissNotice,
   onRefresh,
+  onLoadOlderPages,
   onSelectSlot,
+  onDeletePage,
+  onLeaveRoom,
+  reactionControls,
   blankPage,
 }: BookPageViewProps) {
   const totalSlots = pages.length + 1;
+  const effectiveTotalPageCount = Math.max(
+    totalPageCount ?? pages.length,
+    pages.length,
+  );
+  const totalBookSlots = effectiveTotalPageCount + 1;
   const blankSlotIndex = 0;
   const maxSlotIndex = totalSlots - 1;
   const safeSlotIndex = Math.min(Math.max(0, activeSlotIndex), maxSlotIndex);
   const isBlankPage = safeSlotIndex === blankSlotIndex;
   const currentArtworkPage = isBlankPage ? null : pages[safeSlotIndex - 1];
+  const currentAbsolutePageNumber =
+    isBlankPage || !currentArtworkPage ? 1 : currentArtworkPage.pageNumber;
 
-  const isNavigationLocked = isBlankPage && blankPage.isSubmitting;
-  const isDrawingNow = isBlankPage && blankPage.phase === "drawing";
-  const canPrev = !isNavigationLocked && safeSlotIndex > 0;
-  const canNext = !isNavigationLocked && safeSlotIndex < maxSlotIndex;
-
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [copiedTarget, setCopiedTarget] = useState<"code" | "url" | null>(null);
+  const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
+  const [deleteTargetPage, setDeleteTargetPage] = useState<BookPage | null>(
+    null,
+  );
+  const [deleteError, setDeleteError] = useState<{
+    message: string;
+    hint?: string;
+  } | null>(null);
+  const [isLeaveConfirmOpen, setIsLeaveConfirmOpen] = useState(false);
+  const [isLeavingRoom, setIsLeavingRoom] = useState(false);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const hasMenuActions = Boolean(roomCode || onRefresh || onLeaveRoom);
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+
+    const handleOutsidePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (
+        menuContainerRef.current &&
+        target &&
+        !menuContainerRef.current.contains(target)
+      ) {
+        setIsMenuOpen(false);
+      }
+    };
+
+    const handleMenuEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", handleOutsidePointerDown);
+    window.addEventListener("keydown", handleMenuEscape);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsidePointerDown);
+      window.removeEventListener("keydown", handleMenuEscape);
+    };
+  }, [isMenuOpen]);
+
+  const isNavigationLocked =
+    (isBlankPage && blankPage.isSubmitting) ||
+    isDeletingPage ||
+    isLeavingRoom ||
+    isLoadingOlder;
+  const isDrawingNow = isBlankPage && blankPage.phase === "drawing";
+  const hasOpenConfirmDialog =
+    deleteTargetPage !== null || isLeaveConfirmOpen;
+  const canPrev = !isNavigationLocked && !hasOpenConfirmDialog && safeSlotIndex > 0;
+  const canNext =
+    !isNavigationLocked && !hasOpenConfirmDialog && safeSlotIndex < maxSlotIndex;
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const mouseStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const handleGoPrev = useCallback(() => {
+    if (!canPrev) return;
+    if (safeSlotIndex === 1 && hasMoreOlder && onLoadOlderPages) {
+      void onLoadOlderPages({ moveToPrevious: true });
+      return;
+    }
+    onSelectSlot(safeSlotIndex - 1);
+  }, [canPrev, hasMoreOlder, onLoadOlderPages, onSelectSlot, safeSlotIndex]);
 
   useEffect(() => {
     return () => {
@@ -352,6 +492,7 @@ export function BookPageView({
     if (totalSlots <= 1 || isDrawingNow || isNavigationLocked) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"]')) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -363,9 +504,9 @@ export function BookPageView({
         return;
       }
 
-      if (event.key === "ArrowLeft" && safeSlotIndex > 0) {
-        onSelectSlot(safeSlotIndex - 1);
-      } else if (event.key === "ArrowRight" && safeSlotIndex < maxSlotIndex) {
+      if (event.key === "ArrowLeft" && canPrev) {
+        handleGoPrev();
+      } else if (event.key === "ArrowRight" && canNext) {
         onSelectSlot(safeSlotIndex + 1);
       }
     };
@@ -375,9 +516,11 @@ export function BookPageView({
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [
+    canNext,
+    canPrev,
+    handleGoPrev,
     isDrawingNow,
     isNavigationLocked,
-    maxSlotIndex,
     onSelectSlot,
     safeSlotIndex,
     totalSlots,
@@ -406,7 +549,7 @@ export function BookPageView({
   };
 
   const applySwipe = (dx: number, dy: number) => {
-    if (isDrawingNow || isNavigationLocked) return;
+    if (isDrawingNow || isNavigationLocked || hasOpenConfirmDialog) return;
     if (
       Math.abs(dx) >= SWIPE_THRESHOLD_PX &&
       Math.abs(dx) > Math.abs(dy) * 1.2
@@ -414,7 +557,7 @@ export function BookPageView({
       if (dx < 0 && canNext) {
         onSelectSlot(safeSlotIndex + 1);
       } else if (dx > 0 && canPrev) {
-        onSelectSlot(safeSlotIndex - 1);
+        handleGoPrev();
       }
     }
   };
@@ -426,8 +569,8 @@ export function BookPageView({
     }
     const target = event.target as HTMLElement | null;
     const ignoredSelector = isBlankPage
-      ? "[data-canvas-viewport], canvas, button, a, input, textarea, select"
-      : "button, a, input, textarea, select";
+      ? "[data-canvas-viewport], [data-room-menu], [role='dialog'], canvas, button, a, input, textarea, select"
+      : "[data-reaction-panel], [data-room-menu], [role='dialog'], button, a, input, textarea, select";
     if (target?.closest(ignoredSelector)) {
       touchStartRef.current = null;
       return;
@@ -463,8 +606,8 @@ export function BookPageView({
     }
     const target = event.target as HTMLElement | null;
     const ignoredSelector = isBlankPage
-      ? "[data-canvas-viewport], canvas, button, a, input, textarea, select"
-      : "button, a, input, textarea, select";
+      ? "[data-canvas-viewport], [data-room-menu], [role='dialog'], canvas, button, a, input, textarea, select"
+      : "[data-reaction-panel], [data-room-menu], [role='dialog'], button, a, input, textarea, select";
     if (target?.closest(ignoredSelector)) {
       mouseStartRef.current = null;
       return;
@@ -481,30 +624,20 @@ export function BookPageView({
     applySwipe(event.clientX - start.x, event.clientY - start.y);
   };
 
-  const visiblePageIndices = getVisiblePageIndices(totalSlots, safeSlotIndex);
-
-  let blankStatusLabel = "白紙ページ";
-  let blankStatusClass = "bg-[#EFE7DA]/85 text-[#6E6256]";
-  if (blankPage.phase === "drawing") {
-    blankStatusLabel = "お絵描き中";
-    blankStatusClass = "bg-[#E9F0E6] text-[#4E6E52]";
-  } else if (blankPage.phase === "finished") {
-    blankStatusLabel = "描き終わり";
-    blankStatusClass = "bg-[#FAE8E0] text-[#B85B3C]";
-  }
-
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col overflow-x-clip px-4 py-2.5 sm:border-l sm:border-[#E6DDD0]/80 sm:px-7 sm:py-3">
-      {/* 上部（章ヘッダー） */}
-      <header className="shrink-0 border-b border-[#E6DDD0] pb-2">
+      {/* 上部（1行のシンプルなヘッダー） */}
+      <header className="shrink-0 border-b border-[#E6DDD0]/80 pb-2.5">
         <div className="flex items-center justify-between gap-2">
           <Link
             href="/"
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EFE7DA]/85 px-2.5 py-1 text-xs font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
+            aria-label="本棚へ戻る"
+            title="本棚へ戻る"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EFE7DA]/80 text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
           >
             <svg
               viewBox="0 0 24 24"
-              className="h-3.5 w-3.5"
+              className="h-4 w-4"
               fill="none"
               stroke="currentColor"
               strokeWidth="2.3"
@@ -514,41 +647,17 @@ export function BookPageView({
             >
               <path d="m15 18-6-6 6-6" />
             </svg>
-            <span>もくじへ</span>
           </Link>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            {onRefresh && (
-              <button
-                type="button"
-                onClick={onRefresh}
-                disabled={isRefreshing || isNavigationLocked}
-                className="inline-flex h-8 items-center gap-1 rounded-full bg-[#EFE7DA]/80 px-2.5 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:opacity-50"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-                  <path d="M21 3v6h-6" />
-                </svg>
-                <span>{isRefreshing ? "更新中..." : "更新"}</span>
-              </button>
-            )}
+          <h1
+            className="min-w-0 flex-1 truncate text-base font-bold tracking-tight text-[#3D352E] sm:text-lg"
+            title={roomName}
+          >
+            {roomName}
+          </h1>
 
-            {isBlankPage ? (
-              <span
-                className={`inline-flex h-8 shrink-0 items-center rounded-full px-3 text-[11px] font-bold ${blankStatusClass}`}
-              >
-                {blankStatusLabel}
-              </span>
-            ) : (
+          <div className="flex shrink-0 items-center gap-1.5">
+            {!isBlankPage && (
               <button
                 type="button"
                 onClick={() => onSelectSlot(blankSlotIndex)}
@@ -567,52 +676,113 @@ export function BookPageView({
                   <path d="M12 20h9" />
                   <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z" />
                 </svg>
-                <span>{hasMyArtwork ? "もう1枚描く" : "白紙に描く"}</span>
+                <span>描く</span>
               </button>
             )}
-          </div>
-        </div>
 
-        <div className="mt-1.5 flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
-          <div className="min-w-0 flex-1">
-            <h1
-              className="truncate text-base font-bold tracking-tight text-[#3D352E] sm:text-lg"
-              title={roomName}
-            >
-              {roomName}
-            </h1>
-            {ttlHours && (
-              <p className="text-[11px] text-[#8A7B6D]">
-                投稿から{ttlHours}時間たつと自動で消えます
-              </p>
+            {hasMenuActions && (
+              <div ref={menuContainerRef} data-room-menu className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsMenuOpen((prev) => !prev)}
+                  aria-expanded={isMenuOpen}
+                  aria-haspopup="menu"
+                  aria-label="ルームメニュー"
+                  title="メニュー"
+                  className={`flex h-8 w-8 items-center justify-center rounded-full transition active:scale-95 ${
+                    isMenuOpen
+                      ? "bg-[#3D352E] text-[#FAF6F0]"
+                      : "bg-[#EFE7DA]/80 text-[#5E5348] hover:bg-[#E7DAC7]"
+                  }`}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-4 w-4"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <circle cx="5" cy="12" r="1.75" />
+                    <circle cx="12" cy="12" r="1.75" />
+                    <circle cx="19" cy="12" r="1.75" />
+                  </svg>
+                </button>
+
+                {isMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="ルーム操作"
+                    className="absolute right-0 top-full z-40 mt-1.5 w-52 overflow-hidden rounded-2xl border border-[#E6DDD0] bg-[#FFFDF9]/95 p-1.5 shadow-lg backdrop-blur-xs"
+                  >
+                    {roomCode && (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => void handleCopy("code")}
+                          className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-bold text-[#5E5348] transition hover:bg-[#EFE7DA]/75"
+                        >
+                          <span>
+                            {copiedTarget === "code"
+                              ? "コードをコピーしました"
+                              : `コード: ${roomCode}`}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => void handleCopy("url")}
+                          className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-bold text-[#5E5348] transition hover:bg-[#EFE7DA]/75"
+                        >
+                          <span>
+                            {copiedTarget === "url"
+                              ? "招待URLをコピー済み"
+                              : "招待URLをコピー"}
+                          </span>
+                        </button>
+                      </>
+                    )}
+
+                    {onRefresh && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsMenuOpen(false);
+                          onRefresh();
+                        }}
+                        disabled={isRefreshing || isNavigationLocked}
+                        className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-bold text-[#5E5348] transition hover:bg-[#EFE7DA]/75 disabled:opacity-45"
+                      >
+                        <span>{isRefreshing ? "更新中..." : "最新に更新"}</span>
+                      </button>
+                    )}
+
+                    {onLeaveRoom && (
+                      <>
+                        {(roomCode || onRefresh) && (
+                          <div className="my-1 border-t border-[#EAE0D0]" />
+                        )}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setIsMenuOpen(false);
+                            setLeaveError(null);
+                            setIsLeaveConfirmOpen(true);
+                          }}
+                          disabled={isNavigationLocked || isDrawingNow}
+                          className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-bold text-[#A54428] transition hover:bg-[#F6E5DD]/80 disabled:opacity-45"
+                        >
+                          <span>ルームから退出</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
-
-          {roomCode && (
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => void handleCopy("code")}
-                className="inline-flex items-center gap-1 rounded-full bg-[#F2E9DB] px-2.5 py-1 text-[11px] font-bold tracking-wider text-[#806238] transition hover:bg-[#E9DCC6] active:scale-95"
-              >
-                <span>
-                  {copiedTarget === "code"
-                    ? "コピーしました"
-                    : `コード: ${roomCode}`}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleCopy("url")}
-                className="inline-flex items-center gap-1 rounded-full bg-[#EFE7DA]/85 px-2.5 py-1 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
-              >
-                <span>
-                  {copiedTarget === "url" ? "URLコピー済み" : "共有URL"}
-                </span>
-              </button>
-            </div>
-          )}
         </div>
       </header>
 
@@ -656,32 +826,65 @@ export function BookPageView({
         className="flex min-h-0 flex-1 touch-pan-y select-none flex-col py-2"
       >
         {isBlankPage ? (
-          <BlankDrawingPageContent blankPage={blankPage} />
+          <BlankDrawingPageContent
+            blankPage={blankPage}
+            onOpenShare={() => {
+              if (blankPage.strokes.length === 0) return;
+              setShareTarget({
+                strokes: blankPage.strokes,
+                authorName: blankPage.authorName.trim() || undefined,
+                roomName,
+                sourceLabel: "白紙ページ",
+                initialSpeed: blankPage.playbackSpeed,
+              });
+            }}
+          />
         ) : (
           currentArtworkPage && (
             <BookPageContent
               key={currentArtworkPage.id}
               page={currentArtworkPage}
+              reactionControls={reactionControls}
+              isDeletingPage={isDeletingPage}
+              onRequestDelete={
+                onDeletePage
+                  ? (targetPage) => {
+                      setDeleteError(null);
+                      setDeleteTargetPage(targetPage);
+                    }
+                  : undefined
+              }
+              onOpenShare={() => {
+                if (currentArtworkPage.strokes.length === 0) return;
+                setShareTarget({
+                  strokes: currentArtworkPage.strokes,
+                  authorName: currentArtworkPage.name,
+                  roomName,
+                  sourceLabel: `p.${currentArtworkPage.pageNumber} ${currentArtworkPage.name}`,
+                });
+              }}
             />
           )
         )}
       </article>
 
-      {/* 下部（ページ数・ノンブル） */}
+      {/* 下部（シンプルなページめくりとノンブル） */}
       <nav
         aria-label="ページめくり"
-        className="mt-auto shrink-0 border-t border-[#E6DDD0] pt-2 pb-0.5"
+        className="mt-auto shrink-0 border-t border-[#E6DDD0]/80 pt-2.5 pb-0.5"
       >
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => canPrev && onSelectSlot(safeSlotIndex - 1)}
+            onClick={handleGoPrev}
             disabled={!canPrev}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EFE7DA]/85 px-3 py-1.5 text-xs font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
+            aria-label="前のページ"
+            title="前のページ"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EFE7DA]/85 text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
           >
             <svg
               viewBox="0 0 24 24"
-              className="h-3.5 w-3.5"
+              className={`h-4 w-4 ${isLoadingOlder ? "animate-pulse" : ""}`}
               fill="none"
               stroke="currentColor"
               strokeWidth="2.3"
@@ -691,100 +894,23 @@ export function BookPageView({
             >
               <path d="m15 18-6-6 6-6" />
             </svg>
-            <span>前のページ</span>
           </button>
 
-          <div className="flex min-w-0 flex-col items-center gap-1">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs font-bold tabular-nums tracking-wide text-[#5E5348]">
-                p.{safeSlotIndex + 1} / {totalSlots}
-              </span>
-              {isBlankPage && (
-                <span className="rounded-full bg-[#EFE7DA] px-1.5 py-0.5 text-[10px] font-bold text-[#806238]">
-                  白紙
-                </span>
-              )}
-            </div>
-
-            {totalSlots > 1 && (
-              <div
-                role="group"
-                aria-label="ページ番号"
-                className="flex items-center justify-center gap-1"
-              >
-                {visiblePageIndices.map((item, idx) => {
-                  if (item === "ellipsis") {
-                    return (
-                      <span
-                        key={`ellipsis-${idx}`}
-                        aria-hidden="true"
-                        className="px-0.5 text-[11px] text-[#9A8C7D]"
-                      >
-                        …
-                      </span>
-                    );
-                  }
-
-                  const isBlankItem = item === blankSlotIndex;
-                  const isCurrent = item === safeSlotIndex;
-
-                  if (isBlankItem) {
-                    return (
-                      <button
-                        key="blank-slot"
-                        type="button"
-                        onClick={() =>
-                          !isNavigationLocked && onSelectSlot(item)
-                        }
-                        disabled={isNavigationLocked}
-                        aria-label={`p.${blankSlotIndex + 1} 白紙ページ`}
-                        aria-current={isCurrent ? "page" : undefined}
-                        className={`flex h-6 min-w-[1.5rem] items-center justify-center rounded-full px-1.5 text-[11px] font-bold transition ${
-                          isCurrent
-                            ? "bg-[#D97757] text-white"
-                            : "bg-[#F4E4DA] text-[#B85B3C] hover:bg-[#ECD4C5]"
-                        }`}
-                      >
-                        +
-                      </button>
-                    );
-                  }
-
-                  const page = pages[item - 1];
-                  return (
-                    <button
-                      key={page.id}
-                      type="button"
-                      onClick={() =>
-                        !isNavigationLocked && onSelectSlot(item)
-                      }
-                      disabled={isNavigationLocked}
-                      aria-label={`p.${page.pageNumber} ${page.name}`}
-                      aria-current={isCurrent ? "page" : undefined}
-                      className={`flex h-6 min-w-[1.5rem] items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums transition ${
-                        isCurrent
-                          ? "bg-[#D97757] text-white"
-                          : "bg-[#EFE7DA]/80 text-[#6E6256] hover:bg-[#E7DAC7]"
-                      }`}
-                    >
-                      {page.pageNumber}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <span className="text-xs font-bold tabular-nums tracking-wider text-[#6E6256]">
+            p.{currentAbsolutePageNumber} / {totalBookSlots}
+          </span>
 
           <button
             type="button"
             onClick={() => canNext && onSelectSlot(safeSlotIndex + 1)}
             disabled={!canNext}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EFE7DA]/85 px-3 py-1.5 text-xs font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
+            aria-label="次のページ"
+            title="次のページ"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#EFE7DA]/85 text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
           >
-            <span>次のページ</span>
             <svg
               viewBox="0 0 24 24"
-              className="h-3.5 w-3.5"
+              className="h-4 w-4"
               fill="none"
               stroke="currentColor"
               strokeWidth="2.3"
@@ -797,17 +923,103 @@ export function BookPageView({
           </button>
         </div>
 
-        {totalSlots > 1 && (
-          <p
-            aria-hidden={isDrawingNow}
-            className={`mt-1 text-center text-[10px] font-medium text-[#9A8C7D] ${
-              isDrawingNow ? "pointer-events-none invisible select-none" : ""
-            }`}
+        {loadOlderError && (
+          <div
+            role="alert"
+            className="mt-1.5 flex items-center justify-center gap-2 rounded-lg bg-[#F6E5DD] px-2.5 py-1 text-[11px] font-bold text-[#A54428]"
           >
-            左右スワイプ・矢印キーでページをめくれます
-          </p>
+            <span>{loadOlderError}</span>
+            {onLoadOlderPages && (
+              <button
+                type="button"
+                onClick={() =>
+                  void onLoadOlderPages({
+                    moveToPrevious: safeSlotIndex === 1,
+                  })
+                }
+                disabled={isLoadingOlder}
+                className="shrink-0 rounded-full bg-[#FFFDF9] px-2 py-0.5 text-[10px] text-[#A54428] ring-1 ring-[#E3B4A4] hover:bg-[#FAF6F0]"
+              >
+                再試行
+              </button>
+            )}
+          </div>
         )}
       </nav>
+
+      {shareTarget && (
+        <ShareModal
+          target={shareTarget}
+          onClose={() => setShareTarget(null)}
+        />
+      )}
+
+      <ConfirmDialog
+        isOpen={deleteTargetPage !== null}
+        title="このページを削除しますか？"
+        targetSummary={
+          deleteTargetPage
+            ? `p.${deleteTargetPage.pageNumber} ${deleteTargetPage.name}（あなた）`
+            : undefined
+        }
+        description="削除した絵とこのページへのリアクションは元に戻せず、同じルームの全員の本からも消えます。"
+        confirmLabel="削除する"
+        processingLabel="削除中..."
+        tone="danger"
+        isProcessing={isDeletingPage}
+        errorMessage={deleteError?.message}
+        errorHint={deleteError?.hint}
+        onCancel={() => {
+          if (isDeletingPage) return;
+          setDeleteTargetPage(null);
+          setDeleteError(null);
+        }}
+        onConfirm={() => {
+          if (!deleteTargetPage || !onDeletePage || isDeletingPage) return;
+          setDeleteError(null);
+          void onDeletePage(deleteTargetPage.id).then((result) => {
+            if (result.ok) {
+              setDeleteTargetPage(null);
+              setDeleteError(null);
+            } else {
+              setDeleteError({
+                message: result.message,
+                hint: result.hint,
+              });
+            }
+          });
+        }}
+      />
+
+      <ConfirmDialog
+        isOpen={isLeaveConfirmOpen}
+        title="このルームから退出しますか？"
+        targetSummary={roomCode ? `${roomName}（#${roomCode}）` : roomName}
+        description="本棚・一括投稿の候補から外れます。ルーム本体や投稿済みの絵は消えず、コードを入力すれば再参加できます。"
+        confirmLabel="退出する"
+        processingLabel="退出中..."
+        tone="danger"
+        isProcessing={isLeavingRoom}
+        errorMessage={leaveError}
+        onCancel={() => {
+          if (isLeavingRoom) return;
+          setIsLeaveConfirmOpen(false);
+          setLeaveError(null);
+        }}
+        onConfirm={() => {
+          if (!onLeaveRoom || isLeavingRoom) return;
+          setIsLeavingRoom(true);
+          setLeaveError(null);
+          void onLeaveRoom().catch((err: unknown) => {
+            setLeaveError(
+              err instanceof Error
+                ? err.message
+                : "ルームからの退出処理に失敗しました。もう一度お試しください。",
+            );
+            setIsLeavingRoom(false);
+          });
+        }}
+      />
     </main>
   );
 }
