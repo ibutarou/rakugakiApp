@@ -51,7 +51,7 @@ export function getVisibleStrokePoints(
   points: StrokePoint[],
   maxTimeMs?: number,
 ): StrokePoint[] {
-  if (maxTimeMs === undefined) return points;
+  if (maxTimeMs === undefined || !Number.isFinite(maxTimeMs)) return points;
   if (points.length === 0 || points[0].t > maxTimeMs) return [];
 
   const visible: StrokePoint[] = [];

@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DrawingCanvas } from "@/components/DrawingCanvas";
 import { MemberTileCanvas } from "@/components/MemberTileCanvas";
 import { ResultPanel } from "@/components/ResultPanel";
 import { Toolbar } from "@/components/Toolbar";
 import { useStrokePlayback } from "@/hooks/useStrokePlayback";
+import { hasViewedPage, markPageAsViewed } from "@/lib/clientStorage";
 import type {
   PlaybackSpeed,
   PlaybackStatus,
@@ -16,7 +17,6 @@ import type {
 } from "@/types/drawing";
 import type { BookPage } from "@/types/member";
 
-const SPEED_OPTIONS: PlaybackSpeed[] = [1, 2, 3];
 const SWIPE_THRESHOLD_PX = 48;
 
 function getVisiblePageIndices(
@@ -82,32 +82,19 @@ interface BookPageContentProps {
 }
 
 /**
- * 絵本の1ページ分の描画内容とページ内軌跡再生。
+ * 絵本の1ページ分の描画内容と初回閲覧時の自動軌跡再生。
  * page.id ごとにマウントし直すことでページめくり時に再生状態を初期化する。
  */
 function BookPageContent({ page }: BookPageContentProps) {
-  const playback = useStrokePlayback(page.strokes);
-  const isPlaybackActive =
-    playback.status === "playing" || playback.status === "paused";
+  const [shouldAutoPlay] = useState(() => !hasViewedPage(page.id));
+  const handlePlaybackComplete = useCallback(() => {
+    markPageAsViewed(page.id);
+  }, [page.id]);
 
-  const handleTogglePlayback = () => {
-    if (playback.status === "playing") {
-      playback.pause();
-    } else if (playback.status === "completed") {
-      playback.replay();
-    } else {
-      playback.play();
-    }
-  };
-
-  let playLabel = "このページの軌跡を再生";
-  if (playback.status === "playing") {
-    playLabel = "一時停止";
-  } else if (playback.status === "paused") {
-    playLabel = "再開";
-  } else if (playback.status === "completed") {
-    playLabel = "もう一度再生";
-  }
+  const playback = useStrokePlayback(page.strokes, {
+    autoPlay: shouldAutoPlay,
+    onComplete: handlePlaybackComplete,
+  });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -154,107 +141,13 @@ function BookPageContent({ page }: BookPageContentProps) {
       </div>
 
       {/* メインの枠なしイラスト */}
-      <div className="flex min-h-0 flex-1 items-center justify-center py-2 sm:py-3">
+      <div className="flex min-h-0 flex-1 items-center justify-center py-3 sm:py-4">
         <MemberTileCanvas
           memberName={page.name}
           strokes={page.strokes}
           displayTimeMs={playback.currentTimeMs ?? undefined}
           emptyMessage="線はまだ描かれませんでした"
         />
-      </div>
-
-      {/* ページごとの軌跡再生コントロール */}
-      <div className="shrink-0 space-y-1.5 pt-1">
-        {isPlaybackActive && (
-          <div className="flex items-center gap-2 rounded-full bg-[#EDF3F8]/90 px-3 py-1">
-            <span className="text-[11px] font-bold text-[#4C6D8A]">
-              {playback.status === "paused" ? "一時停止" : "再生中"}
-            </span>
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#D8E5F0]">
-              <div
-                className="h-full rounded-full bg-[#6A8EAE] transition-[width] duration-75"
-                style={{ width: `${Math.round(playback.progress * 100)}%` }}
-              />
-            </div>
-            <span className="w-8 text-right text-[11px] font-bold tabular-nums text-[#4C6D8A]">
-              {Math.round(playback.progress * 100)}%
-            </span>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={handleTogglePlayback}
-            disabled={page.strokes.length === 0}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 ${
-              playback.status === "playing"
-                ? "bg-[#DCE8F2] text-[#35546E] hover:bg-[#CFE0EE]"
-                : "bg-[#E6EEF4]/90 text-[#3F5F7B] hover:bg-[#D8E6F1]"
-            }`}
-          >
-            {playback.status === "playing" ? (
-              <svg
-                viewBox="0 0 24 24"
-                className="h-3.5 w-3.5 fill-current"
-                aria-hidden="true"
-              >
-                <rect x="6" y="5" width="4" height="14" rx="1" />
-                <rect x="14" y="5" width="4" height="14" rx="1" />
-              </svg>
-            ) : playback.status === "completed" ? (
-              <svg
-                viewBox="0 0 24 24"
-                className="h-3.5 w-3.5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-                <path d="M3 3v5h5" />
-              </svg>
-            ) : (
-              <svg
-                viewBox="0 0 24 24"
-                className="h-3.5 w-3.5 fill-current"
-                aria-hidden="true"
-              >
-                <path d="M8 5v14l11-7z" />
-              </svg>
-            )}
-            <span>{playLabel}</span>
-          </button>
-
-          {page.strokes.length > 0 && (
-            <div
-              role="group"
-              aria-label="再生速度"
-              className="flex items-center gap-0.5 rounded-full bg-[#EDF3F8]/90 p-0.5"
-            >
-              {SPEED_OPTIONS.map((spd) => {
-                const isSelected = playback.speed === spd;
-                return (
-                  <button
-                    key={spd}
-                    type="button"
-                    onClick={() => playback.setSpeed(spd)}
-                    aria-pressed={isSelected}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
-                      isSelected
-                        ? "bg-[#6A8EAE] text-white"
-                        : "text-[#4C6D8A] hover:bg-[#DCE7F1]"
-                    }`}
-                  >
-                    {spd}x
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
       </div>
     </div>
   );
@@ -551,7 +444,10 @@ export function BookPageView({
       return;
     }
     const target = event.target as HTMLElement | null;
-    if (target?.closest("canvas, button, a, input, textarea, select")) {
+    const ignoredSelector = isBlankPage
+      ? "canvas, button, a, input, textarea, select"
+      : "button, a, input, textarea, select";
+    if (target?.closest(ignoredSelector)) {
       touchStartRef.current = null;
       return;
     }
@@ -579,7 +475,10 @@ export function BookPageView({
       return;
     }
     const target = event.target as HTMLElement | null;
-    if (target?.closest("canvas, button, a, input, textarea, select")) {
+    const ignoredSelector = isBlankPage
+      ? "canvas, button, a, input, textarea, select"
+      : "button, a, input, textarea, select";
+    if (target?.closest(ignoredSelector)) {
       mouseStartRef.current = null;
       return;
     }

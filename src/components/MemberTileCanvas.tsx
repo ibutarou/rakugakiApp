@@ -90,7 +90,7 @@ export function MemberTileCanvas({
   return (
     <div
       ref={containerRef}
-      className="relative mx-auto aspect-[4/3] w-full max-w-[min(100%,calc(min(46dvh,420px)*4/3))] overflow-hidden"
+      className="relative mx-auto aspect-[4/3] w-full max-w-[min(100%,calc(min(54dvh,440px)*4/3))] overflow-hidden"
     >
       <canvas
         ref={canvasRef}
