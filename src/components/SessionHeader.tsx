@@ -65,7 +65,7 @@ export function SessionHeader({
       className="shrink-0 border-b border-[#E6DDD0] pb-2"
     >
       {/* 1行目: 戻る導線・章タイトル（ルーム名）・状態・タイマー */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex min-h-7 items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {showHomeLink &&
             (onBackToPages ? (
@@ -151,7 +151,7 @@ export function SessionHeader({
       </div>
 
       {/* 2行目: 下絵コントロール（完了後は状態ラベル） */}
-      <div className="mt-1.5 flex items-center justify-between gap-2">
+      <div className="mt-1.5 flex min-h-7 items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
           {phase !== "finished" && onSelectTraceFile && onClearTraceImage ? (
             <TraceImageControls
@@ -163,7 +163,7 @@ export function SessionHeader({
               onClear={onClearTraceImage}
             />
           ) : (
-            <span className="text-xs font-bold text-[#6E6256]">
+            <span className="inline-flex h-7 items-center text-xs font-bold text-[#6E6256]">
               20秒のらくがき
             </span>
           )}
