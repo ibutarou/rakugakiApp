@@ -260,12 +260,30 @@ export function DrawingCanvas({
   return (
     <div
       ref={containerRef}
-      className={`relative w-full overflow-hidden rounded-2xl border-2 border-[#E3D9CA] bg-[#FFFDF9] shadow-[0_8px_22px_-10px_rgba(92,75,56,0.16)] ${
+      className={`relative mx-auto aspect-[4/3] w-full overflow-hidden rounded-xl bg-[#F5EFE5]/45 ${
         compact
-          ? "aspect-[4/3] min-h-[200px]"
-          : "aspect-[4/3] min-h-[240px] max-h-[58dvh] rounded-3xl"
+          ? "max-w-[min(100%,calc(min(40dvh,330px)*4/3))]"
+          : "max-w-[min(100%,calc(min(48dvh,400px)*4/3))]"
       }`}
     >
+      {/* 四隅の控えめな描画範囲ガイド */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute left-0 top-0 h-3 w-3 border-l border-t border-[#CFC1AE]/80"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute right-0 top-0 h-3 w-3 border-r border-t border-[#CFC1AE]/80"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 left-0 h-3 w-3 border-b border-l border-[#CFC1AE]/80"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 right-0 h-3 w-3 border-b border-r border-[#CFC1AE]/80"
+      />
+
       <canvas
         ref={canvasRef}
         draggable={false}
@@ -279,7 +297,7 @@ export function DrawingCanvas({
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         aria-label="お絵描きキャンバス"
-        className={`absolute inset-0 block h-full w-full touch-none select-none ${
+        className={`absolute inset-0 block h-full w-full touch-none select-none mix-blend-multiply ${
           canDraw ? "cursor-crosshair" : "cursor-default"
         }`}
       />
@@ -287,7 +305,7 @@ export function DrawingCanvas({
       {/* 白紙待機中の案内（描き始めると即座に20秒カウントダウン開始） */}
       {phase === "waiting" && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4 text-center">
-          <p className="rounded-2xl border border-[#E6DDD0] bg-[#FAF6F0]/90 px-4 py-2 text-xs font-medium text-[#7A6D60] sm:text-sm">
+          <p className="rounded-full bg-[#FAF6F0]/80 px-3.5 py-1.5 text-xs font-medium text-[#7A6D60] sm:text-sm">
             ここをなぞると20秒カウントダウンが始まります
           </p>
         </div>
@@ -295,8 +313,8 @@ export function DrawingCanvas({
 
       {/* 終了後の控えめなロック表示 */}
       {phase === "finished" && !isPlaybackActive && (
-        <div className="pointer-events-none absolute right-3 top-3 flex items-center justify-end">
-          <span className="rounded-full border border-[#F0C8B8] bg-[#FFFDF9]/95 px-3 py-1 text-[11px] font-bold text-[#B85B3C] shadow-xs">
+        <div className="pointer-events-none absolute right-2.5 top-2.5 flex items-center justify-end">
+          <span className="rounded-full bg-[#FAECE6]/90 px-2.5 py-0.5 text-[11px] font-bold text-[#B85B3C]">
             描画ロック中
           </span>
         </div>
@@ -305,7 +323,7 @@ export function DrawingCanvas({
       {/* 1本も描かれずに終了した場合の案内 */}
       {phase === "finished" && strokes.length === 0 && !isPlaybackActive && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
-          <p className="rounded-2xl border border-[#E6DDD0] bg-[#FAF6F0]/90 px-4 py-2.5 text-xs font-medium text-[#7A6D60] sm:text-sm">
+          <p className="rounded-xl bg-[#EFE7DA]/85 px-3.5 py-2 text-xs font-medium text-[#7A6D60] sm:text-sm">
             線はまだ描かれませんでした。「もう1回描く」からやり直せます。
           </p>
         </div>
@@ -313,11 +331,11 @@ export function DrawingCanvas({
 
       {/* 再生中・一時停止中のプログレスバー */}
       {phase === "finished" && isPlaybackActive && (
-        <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-center gap-2.5 rounded-full border border-[#D8E2EC] bg-[#FFFDF9]/95 px-3.5 py-1.5 shadow-sm sm:inset-x-4">
+        <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-center gap-2 rounded-full bg-[#EDF3F8]/95 px-3 py-1 sm:inset-x-4">
           <span className="text-[11px] font-bold text-[#4C6D8A]">
             {playbackStatus === "paused" ? "一時停止" : "再生中"}
           </span>
-          <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#E6EEF4]">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#D8E5F0]">
             <div
               className="h-full rounded-full bg-[#6A8EAE] transition-[width] duration-75"
               style={{ width: `${Math.round(playbackProgress * 100)}%` }}

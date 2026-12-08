@@ -38,9 +38,7 @@ interface RakugakiAppProps {
   onPageCreated?: (page: DrawingPageRecord) => void;
 }
 
-type RoomViewState =
-  | { kind: "page"; index: number }
-  | { kind: "canvas" };
+type PageCursor = { kind: "artwork"; index: number } | { kind: "blank" };
 
 const subscribeNoop = () => () => {};
 const roomPromptCache = new Map<string, PromptOption>();
@@ -60,7 +58,7 @@ function getServerInitialPrompt(): PromptOption {
 
 /**
  * 「絵本の中」の世界観でルーム内を管理するメインコンテナ。
- * 共有ルーム時は Neon から取得したページを1ページずつめくり、白紙キャンバスで描いた絵を投稿・共有できる。
+ * 共有ルーム時は既存ページ（p.1〜p.N）と末尾の空き白紙ページ（p.(N+1)）を1つの本として管理する。
  */
 export function RakugakiApp({
   room,
@@ -72,10 +70,9 @@ export function RakugakiApp({
   const isFreeCanvas = room?.isFreeCanvas ?? true;
   const roomKey = room?.code ?? room?.id ?? "free";
 
-  const [viewState, setViewState] = useState<RoomViewState>(
-    isFreeCanvas ? { kind: "canvas" } : { kind: "page", index: 0 },
+  const [pageCursor, setPageCursor] = useState<PageCursor>(
+    pages.length === 0 ? { kind: "blank" } : { kind: "artwork", index: 0 },
   );
-  const [lastPageIndex, setLastPageIndex] = useState(0);
   const [selectedColor, setSelectedColor] = useState<string>(
     BRUSH_COLORS[0].hex,
   );
@@ -144,6 +141,13 @@ export function RakugakiApp({
   const session = useDrawingSession();
   const playback = useStrokePlayback(session.strokes);
 
+  const activeSlotIndex =
+    bookPages.length === 0
+      ? 0
+      : pageCursor.kind === "blank"
+        ? bookPages.length
+        : Math.min(Math.max(0, pageCursor.index), bookPages.length - 1);
+
   const handleChangeAuthorName = (nextName: string) => {
     setDraftAuthorName(nextName);
     setStoredNickname(nextName);
@@ -153,23 +157,30 @@ export function RakugakiApp({
     setRerolledPrompt(pickRandomPrompt(currentPrompt.id));
   };
 
-  const handleOpenCanvas = () => {
-    if (viewState.kind === "page") {
-      setLastPageIndex(viewState.index);
-    }
-    playback.stop();
-    session.resetSession();
-    setSubmitError(null);
-    setNoticeMessage(null);
-    setRerolledPrompt(pickRandomPrompt(currentPrompt.id));
-    setViewState({ kind: "canvas" });
-  };
+  const handleSelectSlot = (nextIndex: number) => {
+    if (isSubmitting) return;
 
-  const handleBackToPages = () => {
-    playback.stop();
-    session.resetSession();
-    setSubmitError(null);
-    setViewState({ kind: "page", index: lastPageIndex });
+    const clampedIndex = Math.min(Math.max(0, nextIndex), bookPages.length);
+    const wasBlank = bookPages.length === 0 || pageCursor.kind === "blank";
+    const willBeBlank = clampedIndex >= bookPages.length;
+
+    if (wasBlank && !willBeBlank) {
+      playback.stop();
+      session.resetSession();
+      setSubmitError(null);
+    } else if (!wasBlank && willBeBlank) {
+      playback.stop();
+      session.resetSession();
+      setSubmitError(null);
+      setNoticeMessage(null);
+      setRerolledPrompt(pickRandomPrompt(currentPrompt.id));
+    }
+
+    if (willBeBlank) {
+      setPageCursor({ kind: "blank" });
+    } else {
+      setPageCursor({ kind: "artwork", index: clampedIndex });
+    }
   };
 
   const handleReset = () => {
@@ -204,16 +215,16 @@ export function RakugakiApp({
         durationSec: FIXED_DURATION_SEC,
       });
 
+      const postedIndex = pages.length;
       rememberMyPageId(page.id);
-      const nextIndex = pages.length;
       onPageCreated?.(page);
 
       playback.stop();
       session.resetSession();
+      setRerolledPrompt(pickRandomPrompt(currentPrompt.id));
       setIsSubmitting(false);
       setNoticeMessage("ページをルームに投稿しました！");
-      setLastPageIndex(nextIndex);
-      setViewState({ kind: "page", index: nextIndex });
+      setPageCursor({ kind: "artwork", index: postedIndex });
     } catch (err) {
       if (err instanceof ApiClientError) {
         setSubmitError({ message: err.message, hint: err.hint });
@@ -227,14 +238,14 @@ export function RakugakiApp({
     }
   };
 
-  if (!isFreeCanvas && viewState.kind === "page") {
+  if (!isFreeCanvas) {
     return (
       <BookPageView
         roomName={room?.name ?? "らくがき絵本"}
         roomCode={room?.code}
         ttlHours={room?.ttlHours}
         pages={bookPages}
-        currentIndex={viewState.index}
+        activeSlotIndex={activeSlotIndex}
         hasMyArtwork={hasMyArtwork}
         isRefreshing={isRefreshing}
         noticeMessage={noticeMessage}
@@ -242,17 +253,45 @@ export function RakugakiApp({
         onRefresh={
           onRefreshPages ? () => void onRefreshPages() : undefined
         }
-        onChangeIndex={(nextIndex) => {
-          setLastPageIndex(nextIndex);
-          setViewState({ kind: "page", index: nextIndex });
+        onSelectSlot={handleSelectSlot}
+        blankPage={{
+          phase: session.phase,
+          remainingMs: session.remainingMs,
+          strokes: session.strokes,
+          activeStroke: session.activeStroke,
+          selectedColor,
+          selectedSizeRatio,
+          promptText: currentPrompt.text,
+          playbackStatus: playback.status,
+          playbackSpeed: playback.speed,
+          playbackTimeMs: playback.currentTimeMs,
+          playbackProgress: playback.progress,
+          authorName,
+          isSubmitting,
+          submitError,
+          getElapsedMs: session.getElapsedMs,
+          onStartSession: session.startSession,
+          onBeginStroke: session.beginStroke,
+          onAppendPoint: session.appendPoint,
+          onEndStroke: session.endStroke,
+          onUndo: session.undo,
+          onFinishEarly: session.finishEarly,
+          onReset: handleReset,
+          onRerollPrompt: handleRerollPrompt,
+          onSelectColor: setSelectedColor,
+          onSelectSize: setSelectedSizeRatio,
+          onTogglePlayback: handleTogglePlayback,
+          onReplay: playback.replay,
+          onSelectSpeed: playback.setSpeed,
+          onChangeAuthorName: handleChangeAuthorName,
+          onSubmitPage: () => void handleSubmitPage(),
         }}
-        onOpenCanvas={handleOpenCanvas}
       />
     );
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-3 px-3 py-3 sm:gap-4 sm:px-5 sm:py-5">
+    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col overflow-x-clip px-4 py-2.5 sm:border-l sm:border-[#E6DDD0]/80 sm:px-7 sm:py-3">
       <SessionHeader
         phase={session.phase}
         remainingMs={session.remainingMs}
@@ -262,25 +301,26 @@ export function RakugakiApp({
         onRerollPrompt={
           session.phase === "waiting" ? handleRerollPrompt : undefined
         }
-        onBackToPages={isFreeCanvas ? undefined : handleBackToPages}
         roomName={room?.name ?? "らくがきタイマー"}
-        isFreeCanvas={isFreeCanvas}
+        isFreeCanvas
       />
 
-      <DrawingCanvas
-        phase={session.phase}
-        strokes={session.strokes}
-        activeStroke={session.activeStroke}
-        selectedColor={selectedColor}
-        selectedSizeRatio={selectedSizeRatio}
-        playbackStatus={playback.status}
-        playbackTimeMs={playback.currentTimeMs}
-        playbackProgress={playback.progress}
-        getElapsedMs={session.getElapsedMs}
-        onBeginStroke={session.beginStroke}
-        onAppendPoint={session.appendPoint}
-        onEndStroke={session.endStroke}
-      />
+      <div className="flex min-h-0 flex-1 items-center justify-center py-2 sm:py-2.5">
+        <DrawingCanvas
+          phase={session.phase}
+          strokes={session.strokes}
+          activeStroke={session.activeStroke}
+          selectedColor={selectedColor}
+          selectedSizeRatio={selectedSizeRatio}
+          playbackStatus={playback.status}
+          playbackTimeMs={playback.currentTimeMs}
+          playbackProgress={playback.progress}
+          getElapsedMs={session.getElapsedMs}
+          onBeginStroke={session.beginStroke}
+          onAppendPoint={session.appendPoint}
+          onEndStroke={session.endStroke}
+        />
+      </div>
 
       {session.phase === "finished" ? (
         <ResultPanel
@@ -294,30 +334,22 @@ export function RakugakiApp({
           onReplay={playback.replay}
           onSelectSpeed={playback.setSpeed}
           onReset={handleReset}
-          isSharedRoom={!isFreeCanvas}
-          authorName={authorName}
-          onChangeAuthorName={handleChangeAuthorName}
-          isSubmitting={isSubmitting}
-          submitError={submitError}
-          onSubmitPage={isFreeCanvas ? undefined : () => void handleSubmitPage()}
-          onBackToPages={isFreeCanvas ? undefined : handleBackToPages}
+          isSharedRoom={false}
         />
       ) : (
-        <>
+        <div className="mt-auto shrink-0 border-t border-[#E6DDD0] pt-2.5">
           {session.phase === "waiting" && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-3xl border-2 border-[#E6DDD0] bg-[#FFFDF9] px-4 py-2.5 shadow-[0_6px_20px_-6px_rgba(92,75,56,0.1)]">
-              <div className="flex items-center gap-2">
-                <span className="rounded-full border border-[#C9DBC4] bg-[#E9F0E6] px-3 py-0.5 text-xs font-bold text-[#4E6E52]">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5 text-xs text-[#7A6D60]">
+                <span className="shrink-0 rounded-full bg-[#E9F0E6] px-2 py-0.5 text-[10px] font-bold text-[#4E6E52]">
                   20秒（固定）
                 </span>
-                <span className="text-xs font-medium text-[#7A6D60]">
-                  描くかボタンで開始
-                </span>
+                <span className="truncate font-medium">描くかボタンで開始</span>
               </div>
               <button
                 type="button"
                 onClick={session.startSession}
-                className="rounded-full bg-[#D97757] px-4 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#C96747] active:scale-95 sm:text-sm"
+                className="shrink-0 rounded-full bg-[#D97757] px-3.5 py-1 text-xs font-bold text-white transition hover:bg-[#C96747] active:scale-95"
               >
                 描き始める
               </button>
@@ -333,7 +365,7 @@ export function RakugakiApp({
             onUndo={session.undo}
             onReset={handleReset}
           />
-        </>
+        </div>
       )}
     </main>
   );

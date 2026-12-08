@@ -2,13 +2,80 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { DrawingCanvas } from "@/components/DrawingCanvas";
 import { MemberTileCanvas } from "@/components/MemberTileCanvas";
+import { ResultPanel } from "@/components/ResultPanel";
+import { Toolbar } from "@/components/Toolbar";
 import { useStrokePlayback } from "@/hooks/useStrokePlayback";
-import type { PlaybackSpeed } from "@/types/drawing";
+import type {
+  PlaybackSpeed,
+  PlaybackStatus,
+  SessionPhase,
+  Stroke,
+  StrokePoint,
+} from "@/types/drawing";
 import type { BookPage } from "@/types/member";
 
 const SPEED_OPTIONS: PlaybackSpeed[] = [1, 2, 3];
 const SWIPE_THRESHOLD_PX = 48;
+
+function getVisiblePageIndices(
+  total: number,
+  current: number,
+): Array<number | "ellipsis"> {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i);
+  }
+
+  const items: Array<number | "ellipsis"> = [0];
+  const windowStart = Math.max(1, Math.min(current - 1, total - 4));
+  const windowEnd = Math.min(total - 2, Math.max(current + 1, 3));
+
+  if (windowStart > 1) {
+    items.push("ellipsis");
+  }
+  for (let i = windowStart; i <= windowEnd; i += 1) {
+    items.push(i);
+  }
+  if (windowEnd < total - 2) {
+    items.push("ellipsis");
+  }
+  items.push(total - 1);
+  return items;
+}
+
+export interface BlankPageControls {
+  phase: SessionPhase;
+  remainingMs: number;
+  strokes: Stroke[];
+  activeStroke: Stroke | null;
+  selectedColor: string;
+  selectedSizeRatio: number;
+  promptText: string;
+  playbackStatus: PlaybackStatus;
+  playbackSpeed: PlaybackSpeed;
+  playbackTimeMs: number | null;
+  playbackProgress: number;
+  authorName: string;
+  isSubmitting: boolean;
+  submitError: { message: string; hint?: string } | null;
+  getElapsedMs: () => number;
+  onStartSession: () => void;
+  onBeginStroke: (color: string, sizeRatio: number, point: StrokePoint) => void;
+  onAppendPoint: (point: StrokePoint) => void;
+  onEndStroke: () => void;
+  onUndo: () => void;
+  onFinishEarly: () => void;
+  onReset: () => void;
+  onRerollPrompt: () => void;
+  onSelectColor: (hex: string) => void;
+  onSelectSize: (sizeRatio: number) => void;
+  onTogglePlayback: () => void;
+  onReplay: () => void;
+  onSelectSpeed: (speed: PlaybackSpeed) => void;
+  onChangeAuthorName: (name: string) => void;
+  onSubmitPage: () => void;
+}
 
 interface BookPageContentProps {
   page: BookPage;
@@ -43,147 +110,308 @@ function BookPageContent({ page }: BookPageContentProps) {
   }
 
   return (
-    <div className="flex flex-col gap-3.5">
-      {/* ページ見出し: ページ番号・作者・投稿時刻・有効期限・画数 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#EAE0D0] pb-2.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
-          <span className="shrink-0 rounded-xl border border-[#E3D9CA] bg-[#FAF6F0] px-2.5 py-0.5 text-xs font-bold tabular-nums text-[#6E6256]">
-            p.{page.pageNumber}
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* お題と投稿メタ情報 */}
+      <div className="shrink-0 space-y-1.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 rounded-full bg-[#EFE7DA] px-2 py-0.5 text-[10px] font-bold text-[#6E6256]">
+            お題
           </span>
-          <span
-            className={`max-w-[11rem] truncate rounded-full border px-2.5 py-0.5 text-xs font-bold ${page.accentClass}`}
+          <p
+            className="min-w-0 flex-1 truncate text-xs font-bold text-[#3D352E] sm:text-sm"
+            title={page.promptText || "お題なし"}
           >
-            {page.name}
-            {page.isSelf ? "（あなた）" : ""}
-          </span>
-          {page.metaLabel && (
-            <span className="shrink-0 text-[11px] font-medium text-[#8A7B6D]">
-              {page.metaLabel}
+            {page.promptText || "お題なし"}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span
+              className={`max-w-[11rem] truncate rounded-full px-2.5 py-0.5 text-[11px] font-bold ${page.accentClass}`}
+            >
+              {page.name}
+              {page.isSelf ? "（あなた）" : ""}
             </span>
+            {page.metaLabel && (
+              <span className="shrink-0 text-[11px] font-medium text-[#8A7B6D]">
+                {page.metaLabel}
+              </span>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {page.remainingLabel && (
+              <span className="rounded-full bg-[#F2E9DB] px-2 py-0.5 text-[10px] font-bold text-[#806238]">
+                {page.remainingLabel}
+              </span>
+            )}
+            <span className="text-[11px] font-bold tabular-nums text-[#7A6D60]">
+              {page.strokes.length}画
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* メインの枠なしイラスト */}
+      <div className="flex min-h-0 flex-1 items-center justify-center py-2 sm:py-3">
+        <MemberTileCanvas
+          memberName={page.name}
+          strokes={page.strokes}
+          displayTimeMs={playback.currentTimeMs ?? undefined}
+          emptyMessage="線はまだ描かれませんでした"
+        />
+      </div>
+
+      {/* ページごとの軌跡再生コントロール */}
+      <div className="shrink-0 space-y-1.5 pt-1">
+        {isPlaybackActive && (
+          <div className="flex items-center gap-2 rounded-full bg-[#EDF3F8]/90 px-3 py-1">
+            <span className="text-[11px] font-bold text-[#4C6D8A]">
+              {playback.status === "paused" ? "一時停止" : "再生中"}
+            </span>
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#D8E5F0]">
+              <div
+                className="h-full rounded-full bg-[#6A8EAE] transition-[width] duration-75"
+                style={{ width: `${Math.round(playback.progress * 100)}%` }}
+              />
+            </div>
+            <span className="w-8 text-right text-[11px] font-bold tabular-nums text-[#4C6D8A]">
+              {Math.round(playback.progress * 100)}%
+            </span>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={handleTogglePlayback}
+            disabled={page.strokes.length === 0}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 ${
+              playback.status === "playing"
+                ? "bg-[#DCE8F2] text-[#35546E] hover:bg-[#CFE0EE]"
+                : "bg-[#E6EEF4]/90 text-[#3F5F7B] hover:bg-[#D8E6F1]"
+            }`}
+          >
+            {playback.status === "playing" ? (
+              <svg
+                viewBox="0 0 24 24"
+                className="h-3.5 w-3.5 fill-current"
+                aria-hidden="true"
+              >
+                <rect x="6" y="5" width="4" height="14" rx="1" />
+                <rect x="14" y="5" width="4" height="14" rx="1" />
+              </svg>
+            ) : playback.status === "completed" ? (
+              <svg
+                viewBox="0 0 24 24"
+                className="h-3.5 w-3.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+            ) : (
+              <svg
+                viewBox="0 0 24 24"
+                className="h-3.5 w-3.5 fill-current"
+                aria-hidden="true"
+              >
+                <path d="M8 5v14l11-7z" />
+              </svg>
+            )}
+            <span>{playLabel}</span>
+          </button>
+
+          {page.strokes.length > 0 && (
+            <div
+              role="group"
+              aria-label="再生速度"
+              className="flex items-center gap-0.5 rounded-full bg-[#EDF3F8]/90 p-0.5"
+            >
+              {SPEED_OPTIONS.map((spd) => {
+                const isSelected = playback.speed === spd;
+                return (
+                  <button
+                    key={spd}
+                    type="button"
+                    onClick={() => playback.setSpeed(spd)}
+                    aria-pressed={isSelected}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                      isSelected
+                        ? "bg-[#6A8EAE] text-white"
+                        : "text-[#4C6D8A] hover:bg-[#DCE7F1]"
+                    }`}
+                  >
+                    {spd}x
+                  </button>
+                );
+              })}
+            </div>
           )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface BlankDrawingPageContentProps {
+  blankPage: BlankPageControls;
+}
+
+/**
+ * 本の末尾に並ぶ「空いている白紙ページ」の描画・ツール操作エリア。
+ */
+function BlankDrawingPageContent({ blankPage }: BlankDrawingPageContentProps) {
+  const remainingSec = Math.ceil(blankPage.remainingMs / 1000);
+  const isUrgent =
+    blankPage.phase === "drawing" && blankPage.remainingMs <= 5000;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* お題と20秒カウントダウン（1行） */}
+      <div className="flex shrink-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="shrink-0 rounded-full bg-[#EFE7DA] px-2 py-0.5 text-[10px] font-bold text-[#6E6256]">
+            お題
+          </span>
+          <p
+            className="min-w-0 flex-1 truncate text-xs font-bold text-[#3D352E] sm:text-sm"
+            title={blankPage.promptText}
+          >
+            {blankPage.promptText}
+          </p>
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {page.remainingLabel && (
-            <span className="rounded-full border border-[#E5D3B8] bg-[#F7EFE1] px-2.5 py-0.5 text-[10px] font-bold text-[#806238]">
-              {page.remainingLabel}
-            </span>
+          {blankPage.phase === "waiting" && (
+            <button
+              type="button"
+              onClick={blankPage.onRerollPrompt}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EFE7DA]/85 px-2.5 py-1 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="h-3 w-3"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22" />
+                <path d="m18 2 4 4-4 4" />
+                <path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2" />
+                <path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8" />
+                <path d="m18 14 4 4-4 4" />
+              </svg>
+              別のお題
+            </button>
           )}
-          <span className="rounded-full bg-[#FAF6F0] px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-[#7A6D60]">
-            {page.strokes.length}画
-          </span>
+
+          {blankPage.phase === "drawing" && (
+            <button
+              type="button"
+              onClick={blankPage.onFinishEarly}
+              className="rounded-full bg-[#EFE7DA]/85 px-2.5 py-1 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
+            >
+              描き終える
+            </button>
+          )}
+
+          <div
+            aria-live="polite"
+            className={`flex min-w-[3.5rem] items-baseline justify-center gap-0.5 rounded-full px-2.5 py-1 font-bold tabular-nums transition-colors ${
+              isUrgent
+                ? "animate-pulse bg-[#FCEAE3] text-[#C45230]"
+                : "bg-[#EFE7DA]/90 text-[#3D352E]"
+            }`}
+          >
+            <span className="text-sm leading-none sm:text-base">
+              {remainingSec}
+            </span>
+            <span className="text-[10px] font-medium text-[#7A6D60]">秒</span>
+          </div>
         </div>
       </div>
 
-      {/* お題リボン */}
-      <div className="flex min-w-0 items-center gap-2 rounded-2xl border border-[#EAE0D0] bg-[#FAF6F0] px-3.5 py-2">
-        <span className="shrink-0 rounded-full border border-[#E0D5C3] bg-[#FFFDF9] px-2.5 py-0.5 text-[11px] font-bold text-[#6E6256]">
-          お題
-        </span>
-        <p className="min-w-0 truncate text-xs font-bold text-[#3D352E] sm:text-sm">
-          {page.promptText || "お題なし"}
-        </p>
+      {/* 中央の枠なし紙面キャンバス */}
+      <div className="flex min-h-0 flex-1 items-center justify-center py-1.5 sm:py-2">
+        <DrawingCanvas
+          compact
+          phase={blankPage.phase}
+          strokes={blankPage.strokes}
+          activeStroke={blankPage.activeStroke}
+          selectedColor={blankPage.selectedColor}
+          selectedSizeRatio={blankPage.selectedSizeRatio}
+          playbackStatus={blankPage.playbackStatus}
+          playbackTimeMs={blankPage.playbackTimeMs}
+          playbackProgress={blankPage.playbackProgress}
+          getElapsedMs={blankPage.getElapsedMs}
+          onBeginStroke={blankPage.onBeginStroke}
+          onAppendPoint={blankPage.onAppendPoint}
+          onEndStroke={blankPage.onEndStroke}
+        />
       </div>
 
-      <MemberTileCanvas
-        memberName={page.name}
-        strokes={page.strokes}
-        displayTimeMs={playback.currentTimeMs ?? undefined}
-        emptyMessage="線はまだ描かれませんでした"
-      />
+      {/* 下部: 描き始め導線・カラーパレット・ツール（終了後は投稿パネル） */}
+      {blankPage.phase === "finished" ? (
+        <ResultPanel
+          hideFooterNav
+          promptText={blankPage.promptText}
+          strokeCount={blankPage.strokes.length}
+          hasAnyStrokes={blankPage.strokes.length > 0}
+          playbackStatus={blankPage.playbackStatus}
+          playbackSpeed={blankPage.playbackSpeed}
+          playbackProgress={blankPage.playbackProgress}
+          onTogglePlayback={blankPage.onTogglePlayback}
+          onReplay={blankPage.onReplay}
+          onSelectSpeed={blankPage.onSelectSpeed}
+          onReset={blankPage.onReset}
+          isSharedRoom
+          authorName={blankPage.authorName}
+          onChangeAuthorName={blankPage.onChangeAuthorName}
+          isSubmitting={blankPage.isSubmitting}
+          submitError={blankPage.submitError}
+          onSubmitPage={blankPage.onSubmitPage}
+        />
+      ) : (
+        <div className="shrink-0 pt-1">
+          {blankPage.phase === "waiting" && (
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5 text-xs text-[#7A6D60]">
+                <span className="shrink-0 rounded-full bg-[#E9F0E6] px-2 py-0.5 text-[10px] font-bold text-[#4E6E52]">
+                  20秒（固定）
+                </span>
+                <span className="truncate font-medium">描くかボタンで開始</span>
+              </div>
+              <button
+                type="button"
+                onClick={blankPage.onStartSession}
+                className="shrink-0 rounded-full bg-[#D97757] px-3.5 py-1 text-xs font-bold text-white transition hover:bg-[#C96747] active:scale-95"
+              >
+                描き始める
+              </button>
+            </div>
+          )}
 
-      {/* 再生中・一時停止中の進捗バー */}
-      {isPlaybackActive && (
-        <div className="flex items-center gap-2.5 rounded-full border border-[#D8E2EC] bg-[#EDF3F8] px-3.5 py-1.5">
-          <span className="text-[11px] font-bold text-[#4C6D8A]">
-            {playback.status === "paused" ? "一時停止" : "再生中"}
-          </span>
-          <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#D8E5F0]">
-            <div
-              className="h-full rounded-full bg-[#6A8EAE] transition-[width] duration-75"
-              style={{ width: `${Math.round(playback.progress * 100)}%` }}
-            />
-          </div>
-          <span className="w-8 text-right text-[11px] font-bold tabular-nums text-[#4C6D8A]">
-            {Math.round(playback.progress * 100)}%
-          </span>
+          <Toolbar
+            selectedColor={blankPage.selectedColor}
+            selectedSizeRatio={blankPage.selectedSizeRatio}
+            canUndo={blankPage.strokes.length > 0}
+            onSelectColor={blankPage.onSelectColor}
+            onSelectSize={blankPage.onSelectSize}
+            onUndo={blankPage.onUndo}
+            onReset={blankPage.onReset}
+          />
         </div>
       )}
-
-      {/* ページごとの軌跡再生コントロール */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={handleTogglePlayback}
-          disabled={page.strokes.length === 0}
-          className={`flex min-w-[9rem] flex-1 items-center justify-center gap-1.5 rounded-2xl border px-4 py-2.5 text-xs font-bold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm ${
-            playback.status === "playing"
-              ? "border-[#B6CEE0] bg-[#DCE8F2] text-[#35546E] hover:bg-[#CFE0EE]"
-              : "border-[#C4D6E5] bg-[#E6EEF4] text-[#3F5F7B] hover:bg-[#D8E6F1]"
-          }`}
-        >
-          {playback.status === "playing" ? (
-            <svg
-              viewBox="0 0 24 24"
-              className="h-4 w-4 fill-current"
-              aria-hidden="true"
-            >
-              <rect x="6" y="5" width="4" height="14" rx="1" />
-              <rect x="14" y="5" width="4" height="14" rx="1" />
-            </svg>
-          ) : playback.status === "completed" ? (
-            <svg
-              viewBox="0 0 24 24"
-              className="h-4 w-4"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-              <path d="M3 3v5h5" />
-            </svg>
-          ) : (
-            <svg
-              viewBox="0 0 24 24"
-              className="h-4 w-4 fill-current"
-              aria-hidden="true"
-            >
-              <path d="M8 5v14l11-7z" />
-            </svg>
-          )}
-          <span>{playLabel}</span>
-        </button>
-
-        {page.strokes.length > 0 && (
-          <div
-            role="group"
-            aria-label="再生速度"
-            className="flex items-center gap-1 rounded-2xl border border-[#D8E2EC] bg-[#EDF3F8] p-1"
-          >
-            {SPEED_OPTIONS.map((spd) => {
-              const isSelected = playback.speed === spd;
-              return (
-                <button
-                  key={spd}
-                  type="button"
-                  onClick={() => playback.setSpeed(spd)}
-                  aria-pressed={isSelected}
-                  className={`rounded-xl px-2.5 py-1 text-[11px] font-bold transition ${
-                    isSelected
-                      ? "bg-[#6A8EAE] text-white shadow-xs"
-                      : "text-[#4C6D8A] hover:bg-[#DCE7F1]"
-                  }`}
-                >
-                  {spd}x
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
     </div>
   );
 }
@@ -193,42 +421,44 @@ interface BookPageViewProps {
   roomCode?: string;
   ttlHours?: number;
   pages: BookPage[];
-  currentIndex: number;
+  activeSlotIndex: number;
   hasMyArtwork: boolean;
   isRefreshing?: boolean;
   noticeMessage?: string | null;
   onDismissNotice?: () => void;
   onRefresh?: () => void;
-  onChangeIndex: (nextIndex: number) => void;
-  onOpenCanvas: () => void;
+  onSelectSlot: (nextIndex: number) => void;
+  blankPage: BlankPageControls;
 }
 
 /**
- * ルーム内の1ページ閲覧・スワイプめくり画面。
- * 1人分の絵を大きく表示し、左右スワイプ・前後ボタン・ページ番号・矢印キーでめくれる。
+ * ルーム内の1ページ閲覧・末尾白紙ページ描画の統合画面（「本の片側1ページ」調の3段構成）。
+ * 既存投稿 p.1〜p.N と、末尾の空き白紙ページ p.(N+1) を1つのページ列としてシームレスに行き来できる。
  */
 export function BookPageView({
   roomName,
   roomCode,
   ttlHours,
   pages,
-  currentIndex,
+  activeSlotIndex,
   hasMyArtwork,
   isRefreshing = false,
   noticeMessage,
   onDismissNotice,
   onRefresh,
-  onChangeIndex,
-  onOpenCanvas,
+  onSelectSlot,
+  blankPage,
 }: BookPageViewProps) {
-  const hasPages = pages.length > 0;
-  const safeIndex = hasPages
-    ? Math.min(Math.max(0, currentIndex), pages.length - 1)
-    : 0;
-  const currentPage = hasPages ? pages[safeIndex] : null;
+  const totalSlots = pages.length + 1;
+  const blankSlotIndex = pages.length;
+  const safeSlotIndex = Math.min(Math.max(0, activeSlotIndex), blankSlotIndex);
+  const isBlankPage = safeSlotIndex === blankSlotIndex;
+  const currentArtworkPage = isBlankPage ? null : pages[safeSlotIndex];
 
-  const canPrev = hasPages && safeIndex > 0;
-  const canNext = hasPages && safeIndex < pages.length - 1;
+  const isNavigationLocked = isBlankPage && blankPage.isSubmitting;
+  const isDrawingNow = isBlankPage && blankPage.phase === "drawing";
+  const canPrev = !isNavigationLocked && safeSlotIndex > 0;
+  const canNext = !isNavigationLocked && safeSlotIndex < blankSlotIndex;
 
   const [copiedTarget, setCopiedTarget] = useState<"code" | "url" | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -245,13 +475,24 @@ export function BookPageView({
   }, []);
 
   useEffect(() => {
-    if (!hasPages) return;
+    if (totalSlots <= 1 || isDrawingNow || isNavigationLocked) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "ArrowLeft" && safeIndex > 0) {
-        onChangeIndex(safeIndex - 1);
-      } else if (event.key === "ArrowRight" && safeIndex < pages.length - 1) {
-        onChangeIndex(safeIndex + 1);
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (event.key === "ArrowLeft" && safeSlotIndex > 0) {
+        onSelectSlot(safeSlotIndex - 1);
+      } else if (event.key === "ArrowRight" && safeSlotIndex < blankSlotIndex) {
+        onSelectSlot(safeSlotIndex + 1);
       }
     };
 
@@ -259,7 +500,14 @@ export function BookPageView({
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [hasPages, onChangeIndex, pages.length, safeIndex]);
+  }, [
+    blankSlotIndex,
+    isDrawingNow,
+    isNavigationLocked,
+    onSelectSlot,
+    safeSlotIndex,
+    totalSlots,
+  ]);
 
   const handleCopy = async (target: "code" | "url") => {
     if (typeof window === "undefined") return;
@@ -284,25 +532,26 @@ export function BookPageView({
   };
 
   const applySwipe = (dx: number, dy: number) => {
+    if (isDrawingNow || isNavigationLocked) return;
     if (
       Math.abs(dx) >= SWIPE_THRESHOLD_PX &&
       Math.abs(dx) > Math.abs(dy) * 1.2
     ) {
       if (dx < 0 && canNext) {
-        onChangeIndex(safeIndex + 1);
+        onSelectSlot(safeSlotIndex + 1);
       } else if (dx > 0 && canPrev) {
-        onChangeIndex(safeIndex - 1);
+        onSelectSlot(safeSlotIndex - 1);
       }
     }
   };
 
   const handleTouchStart = (event: React.TouchEvent<HTMLElement>) => {
-    if (event.touches.length !== 1) {
+    if (isDrawingNow || isNavigationLocked || event.touches.length !== 1) {
       touchStartRef.current = null;
       return;
     }
     const target = event.target as HTMLElement | null;
-    if (target?.closest("button, a, input, textarea, select")) {
+    if (target?.closest("canvas, button, a, input, textarea, select")) {
       touchStartRef.current = null;
       return;
     }
@@ -320,12 +569,17 @@ export function BookPageView({
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLElement>) => {
-    if (event.pointerType !== "mouse" || event.button !== 0) {
+    if (
+      isDrawingNow ||
+      isNavigationLocked ||
+      event.pointerType !== "mouse" ||
+      event.button !== 0
+    ) {
       mouseStartRef.current = null;
       return;
     }
     const target = event.target as HTMLElement | null;
-    if (target?.closest("button, a, input, textarea, select")) {
+    if (target?.closest("canvas, button, a, input, textarea, select")) {
       mouseStartRef.current = null;
       return;
     }
@@ -341,14 +595,26 @@ export function BookPageView({
     applySwipe(event.clientX - start.x, event.clientY - start.y);
   };
 
+  const visiblePageIndices = getVisiblePageIndices(totalSlots, safeSlotIndex);
+
+  let blankStatusLabel = "白紙ページ";
+  let blankStatusClass = "bg-[#EFE7DA]/85 text-[#6E6256]";
+  if (blankPage.phase === "drawing") {
+    blankStatusLabel = "お絵描き中";
+    blankStatusClass = "bg-[#E9F0E6] text-[#4E6E52]";
+  } else if (blankPage.phase === "finished") {
+    blankStatusLabel = "描き終わり";
+    blankStatusClass = "bg-[#FAE8E0] text-[#B85B3C]";
+  }
+
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-3 px-3 py-3 pb-8 sm:gap-4 sm:px-5 sm:py-5">
-      {/* 上部ナビゲーションバー */}
-      <header className="flex flex-col gap-2.5 rounded-3xl border-2 border-[#E6DDD0] bg-[#FFFDF9] px-4 py-3 shadow-[0_6px_20px_-6px_rgba(92,75,56,0.12)] sm:px-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col overflow-x-clip px-4 py-2.5 sm:border-l sm:border-[#E6DDD0]/80 sm:px-7 sm:py-3">
+      {/* 上部（章ヘッダー） */}
+      <header className="shrink-0 border-b border-[#E6DDD0] pb-2">
+        <div className="flex items-center justify-between gap-2">
           <Link
             href="/"
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#E0D5C3] bg-[#FAF6F0] px-3 py-1.5 text-xs font-bold text-[#6E6256] transition hover:bg-[#F1E9DC] active:scale-95"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EFE7DA]/85 px-2.5 py-1 text-xs font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
           >
             <svg
               viewBox="0 0 24 24"
@@ -365,39 +631,68 @@ export function BookPageView({
             <span>もくじへ</span>
           </Link>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {hasPages && (
-              <span className="rounded-full border border-[#E6DDD0] bg-[#FAF6F0] px-2.5 py-1 text-[11px] font-bold tabular-nums text-[#6E6256]">
-                p.{safeIndex + 1} / {pages.length}
-              </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={isRefreshing || isNavigationLocked}
+                className="inline-flex h-8 items-center gap-1 rounded-full bg-[#EFE7DA]/80 px-2.5 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:opacity-50"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <path d="M21 3v6h-6" />
+                </svg>
+                <span>{isRefreshing ? "更新中..." : "更新"}</span>
+              </button>
             )}
 
-            <button
-              type="button"
-              onClick={onOpenCanvas}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#D97757] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#C96747] active:scale-95"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                className="h-3.5 w-3.5"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+            {isBlankPage ? (
+              <span
+                className={`inline-flex h-8 shrink-0 items-center rounded-full px-3 text-[11px] font-bold ${blankStatusClass}`}
               >
-                <path d="M12 20h9" />
-                <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z" />
-              </svg>
-              <span>{hasMyArtwork ? "もう1枚描く" : "白紙に描く"}</span>
-            </button>
+                {blankStatusLabel}
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onSelectSlot(blankSlotIndex)}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-[#D97757] px-3 text-xs font-bold text-white transition hover:bg-[#C96747] active:scale-95"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-3.5 w-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+                <span>{hasMyArtwork ? "もう1枚描く" : "白紙に描く"}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EFE7DA] pt-2">
+        <div className="mt-1.5 flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-sm font-bold text-[#3D352E] sm:text-base">
+            <h1
+              className="truncate text-base font-bold tracking-tight text-[#3D352E] sm:text-lg"
+              title={roomName}
+            >
               {roomName}
             </h1>
             {ttlHours && (
@@ -408,11 +703,11 @@ export function BookPageView({
           </div>
 
           {roomCode && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => void handleCopy("code")}
-                className="inline-flex items-center gap-1 rounded-full border border-[#E3D3B8] bg-[#F7EFE1] px-2.5 py-1 text-[11px] font-bold tracking-wider text-[#806238] transition hover:bg-[#EFE2CB] active:scale-95"
+                className="inline-flex items-center gap-1 rounded-full bg-[#F2E9DB] px-2.5 py-1 text-[11px] font-bold tracking-wider text-[#806238] transition hover:bg-[#E9DCC6] active:scale-95"
               >
                 <span>
                   {copiedTarget === "code"
@@ -424,23 +719,12 @@ export function BookPageView({
               <button
                 type="button"
                 onClick={() => void handleCopy("url")}
-                className="inline-flex items-center gap-1 rounded-full border border-[#E0D5C3] bg-[#FAF6F0] px-2.5 py-1 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#F1E9DC] active:scale-95"
+                className="inline-flex items-center gap-1 rounded-full bg-[#EFE7DA]/85 px-2.5 py-1 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
               >
                 <span>
                   {copiedTarget === "url" ? "URLコピー済み" : "共有URL"}
                 </span>
               </button>
-
-              {onRefresh && (
-                <button
-                  type="button"
-                  onClick={onRefresh}
-                  disabled={isRefreshing}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#C4D6E5] bg-[#E6EEF4] px-2.5 py-1 text-[11px] font-bold text-[#3F5F7B] transition hover:bg-[#D8E6F1] active:scale-95 disabled:opacity-50"
-                >
-                  <span>{isRefreshing ? "更新中..." : "更新"}</span>
-                </button>
-              )}
             </div>
           )}
         </div>
@@ -450,7 +734,7 @@ export function BookPageView({
       {noticeMessage && (
         <div
           role="status"
-          className="flex items-center justify-between gap-2 rounded-2xl border border-[#C9DBC4] bg-[#E9F0E6] px-4 py-2.5 text-xs font-bold text-[#3E5D42]"
+          className="mt-1.5 flex shrink-0 items-center justify-between gap-2 rounded-xl bg-[#E9F0E6]/90 px-3 py-1.5 text-xs font-bold text-[#3E5D42]"
         >
           <span>{noticeMessage}</span>
           {onDismissNotice && (
@@ -465,111 +749,132 @@ export function BookPageView({
         </div>
       )}
 
-      {/* 絵本ページ本体（空の白紙カード または 左右スワイプでページめくり） */}
-      {!currentPage ? (
-        <article className="flex flex-col items-center justify-center gap-4 rounded-3xl border-2 border-[#E3D9CA] border-l-[6px] border-l-[#E5D3B8] bg-[#FFFDF9] p-6 text-center shadow-[0_12px_30px_-12px_rgba(92,75,56,0.18)] sm:p-10">
-          <span
-            aria-hidden="true"
-            className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FAECE6] text-[#D97757]"
+      {/* 中央（閲覧ページ または 末尾の空き白紙ページ） */}
+      <article
+        aria-label={
+          isBlankPage
+            ? `p.${safeSlotIndex + 1} 白紙ページ`
+            : `p.${currentArtworkPage!.pageNumber} ${currentArtworkPage!.name}のページ`
+        }
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={() => {
+          mouseStartRef.current = null;
+        }}
+        className="flex min-h-0 flex-1 touch-pan-y select-none flex-col py-2"
+      >
+        {isBlankPage ? (
+          <BlankDrawingPageContent blankPage={blankPage} />
+        ) : (
+          currentArtworkPage && (
+            <BookPageContent
+              key={currentArtworkPage.id}
+              page={currentArtworkPage}
+            />
+          )
+        )}
+      </article>
+
+      {/* 下部（ページ数・ノンブル） */}
+      <nav
+        aria-label="ページめくり"
+        className="mt-auto shrink-0 border-t border-[#E6DDD0] pt-2 pb-0.5"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => canPrev && onSelectSlot(safeSlotIndex - 1)}
+            disabled={!canPrev}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EFE7DA]/85 px-3 py-1.5 text-xs font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
           >
             <svg
               viewBox="0 0 24 24"
-              className="h-7 w-7"
+              className="h-3.5 w-3.5"
               fill="none"
               stroke="currentColor"
-              strokeWidth="2.1"
+              strokeWidth="2.3"
               strokeLinecap="round"
               strokeLinejoin="round"
+              aria-hidden="true"
             >
-              <path d="M12 20h9" />
-              <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z" />
+              <path d="m15 18-6-6 6-6" />
             </svg>
-          </span>
-
-          <div className="space-y-1.5">
-            <h2 className="text-base font-bold text-[#3D352E] sm:text-lg">
-              まだページがありません
-            </h2>
-            <p className="text-xs leading-relaxed text-[#7A6D60] sm:text-sm">
-              ランダムなお題で20秒落書きして、最初の1ページ目を投稿してみよう！
-            </p>
-            {roomCode && (
-              <p className="text-[11px] font-medium text-[#8A7B6D]">
-                友達にコード「<span className="font-bold">{roomCode}</span>
-                」を送ると、みんなの絵がこの絵本に並びます。
-              </p>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenCanvas}
-            className="rounded-full bg-[#D97757] px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#C96747] active:scale-95"
-          >
-            白紙キャンバスを開く
+            <span>前のページ</span>
           </button>
-        </article>
-      ) : (
-        <>
-          <article
-            aria-label={`p.${currentPage.pageNumber} ${currentPage.name}のページ`}
-            onTouchStart={handleTouchStart}
-            onTouchEnd={handleTouchEnd}
-            onPointerDown={handlePointerDown}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={() => {
-              mouseStartRef.current = null;
-            }}
-            className="touch-pan-y select-none rounded-3xl border-2 border-[#E3D9CA] border-l-[6px] border-l-[#E5D3B8] bg-[#FFFDF9] p-4 shadow-[0_12px_30px_-12px_rgba(92,75,56,0.18)] sm:p-6"
-          >
-            <BookPageContent key={currentPage.id} page={currentPage} />
-          </article>
 
-          {/* ページめくりフッター */}
-          <nav
-            aria-label="ページめくり"
-            className="flex flex-col gap-2.5 rounded-3xl border-2 border-[#E6DDD0] bg-[#FFFDF9] p-3 shadow-[0_6px_20px_-6px_rgba(92,75,56,0.1)] sm:p-3.5"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => canPrev && onChangeIndex(safeIndex - 1)}
-                disabled={!canPrev}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#E0D5C3] bg-[#FAF6F0] px-3.5 py-2 text-xs font-bold text-[#5E5348] transition hover:bg-[#F1E9DC] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:px-4 sm:text-sm"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  className="h-4 w-4"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="m15 18-6-6 6-6" />
-                </svg>
-                <span>前のページ</span>
-              </button>
+          <div className="flex min-w-0 flex-col items-center gap-1">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold tabular-nums tracking-wide text-[#5E5348]">
+                p.{safeSlotIndex + 1} / {totalSlots}
+              </span>
+              {isBlankPage && (
+                <span className="rounded-full bg-[#EFE7DA] px-1.5 py-0.5 text-[10px] font-bold text-[#806238]">
+                  白紙
+                </span>
+              )}
+            </div>
 
+            {totalSlots > 1 && (
               <div
                 role="group"
                 aria-label="ページ番号"
-                className="flex flex-wrap items-center justify-center gap-1"
+                className="flex items-center justify-center gap-1"
               >
-                {pages.map((page, index) => {
-                  const isCurrent = index === safeIndex;
+                {visiblePageIndices.map((item, idx) => {
+                  if (item === "ellipsis") {
+                    return (
+                      <span
+                        key={`ellipsis-${idx}`}
+                        aria-hidden="true"
+                        className="px-0.5 text-[11px] text-[#9A8C7D]"
+                      >
+                        …
+                      </span>
+                    );
+                  }
+
+                  const isBlankItem = item === blankSlotIndex;
+                  const isCurrent = item === safeSlotIndex;
+
+                  if (isBlankItem) {
+                    return (
+                      <button
+                        key="blank-slot"
+                        type="button"
+                        onClick={() =>
+                          !isNavigationLocked && onSelectSlot(item)
+                        }
+                        disabled={isNavigationLocked}
+                        aria-label={`p.${blankSlotIndex + 1} 白紙ページ`}
+                        aria-current={isCurrent ? "page" : undefined}
+                        className={`flex h-6 min-w-[1.5rem] items-center justify-center rounded-full px-1.5 text-[11px] font-bold transition ${
+                          isCurrent
+                            ? "bg-[#D97757] text-white"
+                            : "bg-[#F4E4DA] text-[#B85B3C] hover:bg-[#ECD4C5]"
+                        }`}
+                      >
+                        +
+                      </button>
+                    );
+                  }
+
+                  const page = pages[item];
                   return (
                     <button
                       key={page.id}
                       type="button"
-                      onClick={() => onChangeIndex(index)}
+                      onClick={() =>
+                        !isNavigationLocked && onSelectSlot(item)
+                      }
+                      disabled={isNavigationLocked}
                       aria-label={`p.${page.pageNumber} ${page.name}`}
                       aria-current={isCurrent ? "page" : undefined}
-                      className={`flex h-7 min-w-[1.75rem] items-center justify-center rounded-full px-2 text-xs font-bold tabular-nums transition ${
+                      className={`flex h-6 min-w-[1.5rem] items-center justify-center rounded-full px-1.5 text-[11px] font-bold tabular-nums transition ${
                         isCurrent
-                          ? "bg-[#D97757] text-white shadow-xs"
-                          : "border border-[#E6DDD0] bg-[#FAF6F0] text-[#6E6256] hover:bg-[#F1E9DC]"
+                          ? "bg-[#D97757] text-white"
+                          : "bg-[#EFE7DA]/80 text-[#6E6256] hover:bg-[#E7DAC7]"
                       }`}
                     >
                       {page.pageNumber}
@@ -577,35 +882,37 @@ export function BookPageView({
                   );
                 })}
               </div>
+            )}
+          </div>
 
-              <button
-                type="button"
-                onClick={() => canNext && onChangeIndex(safeIndex + 1)}
-                disabled={!canNext}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#E0D5C3] bg-[#FAF6F0] px-3.5 py-2 text-xs font-bold text-[#5E5348] transition hover:bg-[#F1E9DC] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:px-4 sm:text-sm"
-              >
-                <span>次のページ</span>
-                <svg
-                  viewBox="0 0 24 24"
-                  className="h-4 w-4"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="m9 18 6-6-6-6" />
-                </svg>
-              </button>
-            </div>
+          <button
+            type="button"
+            onClick={() => canNext && onSelectSlot(safeSlotIndex + 1)}
+            disabled={!canNext}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EFE7DA]/85 px-3 py-1.5 text-xs font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:cursor-not-allowed disabled:opacity-35"
+          >
+            <span>次のページ</span>
+            <svg
+              viewBox="0 0 24 24"
+              className="h-3.5 w-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </button>
+        </div>
 
-            <p className="text-center text-[11px] font-medium text-[#8A7B6D]">
-              左右スワイプ・矢印キー・ボタンでページをめくれます
-            </p>
-          </nav>
-        </>
-      )}
+        {totalSlots > 1 && !isDrawingNow && (
+          <p className="mt-1 text-center text-[10px] font-medium text-[#9A8C7D]">
+            左右スワイプ・矢印キーでページをめくれます
+          </p>
+        )}
+      </nav>
     </main>
   );
 }
