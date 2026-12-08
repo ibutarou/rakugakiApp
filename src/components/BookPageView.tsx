@@ -66,6 +66,7 @@ export interface BlankPageControls {
   onBeginStroke: (color: string, sizeRatio: number, point: StrokePoint) => void;
   onAppendPoint: (point: StrokePoint) => void;
   onEndStroke: () => void;
+  onCancelStroke: () => void;
   onUndo: () => void;
   onFinishEarly: () => void;
   onReset: () => void;
@@ -226,6 +227,7 @@ function BlankDrawingPageContent({ blankPage }: BlankDrawingPageContentProps) {
           onBeginStroke={blankPage.onBeginStroke}
           onAppendPoint={blankPage.onAppendPoint}
           onEndStroke={blankPage.onEndStroke}
+          onCancelStroke={blankPage.onCancelStroke}
           traceImage={
             blankPage.phase === "finished" ? null : blankPage.traceImage
           }
@@ -424,7 +426,7 @@ export function BookPageView({
     }
     const target = event.target as HTMLElement | null;
     const ignoredSelector = isBlankPage
-      ? "canvas, button, a, input, textarea, select"
+      ? "[data-canvas-viewport], canvas, button, a, input, textarea, select"
       : "button, a, input, textarea, select";
     if (target?.closest(ignoredSelector)) {
       touchStartRef.current = null;
@@ -432,6 +434,12 @@ export function BookPageView({
     }
     const touch = event.touches[0];
     touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleTouchMove = (event: React.TouchEvent<HTMLElement>) => {
+    if (event.touches.length > 1) {
+      touchStartRef.current = null;
+    }
   };
 
   const handleTouchEnd = (event: React.TouchEvent<HTMLElement>) => {
@@ -455,7 +463,7 @@ export function BookPageView({
     }
     const target = event.target as HTMLElement | null;
     const ignoredSelector = isBlankPage
-      ? "canvas, button, a, input, textarea, select"
+      ? "[data-canvas-viewport], canvas, button, a, input, textarea, select"
       : "button, a, input, textarea, select";
     if (target?.closest(ignoredSelector)) {
       mouseStartRef.current = null;
@@ -635,7 +643,11 @@ export function BookPageView({
             : `p.${currentArtworkPage.pageNumber} ${currentArtworkPage.name}のページ`
         }
         onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={() => {
+          touchStartRef.current = null;
+        }}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
         onPointerCancel={() => {

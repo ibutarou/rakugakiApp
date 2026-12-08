@@ -1,4 +1,14 @@
 /**
+ * 描画キャンバスの表示ビューポート（拡大率とパン位置）。
+ * panX, panY はキャンバスコンテナの CSS px 単位。
+ */
+export interface CanvasViewport {
+  scale: number;
+  panX: number;
+  panY: number;
+}
+
+/**
  * ストロークを構成する1点の座標と経過時間。
  * x, y はキャンバス幅・高さに対する割合 (0.0 〜 1.0) で管理する。
  */

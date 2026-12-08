@@ -235,6 +235,7 @@ export function RakugakiApp({
           onBeginStroke: session.beginStroke,
           onAppendPoint: session.appendPoint,
           onEndStroke: session.endStroke,
+          onCancelStroke: session.cancelStroke,
           onUndo: session.undo,
           onFinishEarly: session.finishEarly,
           onReset: handleReset,
@@ -282,6 +283,7 @@ export function RakugakiApp({
           onBeginStroke={session.beginStroke}
           onAppendPoint={session.appendPoint}
           onEndStroke={session.endStroke}
+          onCancelStroke={session.cancelStroke}
           traceImage={session.phase === "finished" ? null : trace.image}
         />
       </div>

@@ -26,6 +26,7 @@ export interface UseDrawingSessionReturn {
   beginStroke: (color: string, sizeRatio: number, point: StrokePoint) => void;
   appendPoint: (point: StrokePoint) => void;
   endStroke: () => void;
+  cancelStroke: () => void;
   undo: () => void;
   finishEarly: () => void;
   resetSession: () => void;
@@ -50,6 +51,7 @@ export function useDrawingSession(
   const strokesRef = useRef<Stroke[]>([]);
   const startedAtRef = useRef<number | null>(null);
   const activeStrokeRef = useRef<Stroke | null>(null);
+  const startedByActiveStrokeRef = useRef(false);
   const rafIdRef = useRef<number | null>(null);
   const onCompleteRef = useRef(options?.onComplete);
 
@@ -72,6 +74,7 @@ export function useDrawingSession(
       setStrokes(next);
     }
     activeStrokeRef.current = null;
+    startedByActiveStrokeRef.current = false;
     setActiveStroke(null);
     return strokesRef.current;
   }, []);
@@ -130,7 +133,8 @@ export function useDrawingSession(
 
   const beginStroke = useCallback(
     (color: string, sizeRatio: number, point: StrokePoint) => {
-      if (phaseRef.current === "waiting") {
+      const wasWaiting = phaseRef.current === "waiting";
+      if (wasWaiting) {
         startSession();
       }
       if (phaseRef.current !== "drawing") return;
@@ -142,6 +146,7 @@ export function useDrawingSession(
         points: [point],
       };
 
+      startedByActiveStrokeRef.current = wasWaiting;
       activeStrokeRef.current = nextStroke;
       setActiveStroke(nextStroke);
     },
@@ -171,6 +176,32 @@ export function useDrawingSession(
     commitActiveStroke();
   }, [commitActiveStroke]);
 
+  const resetSession = useCallback(() => {
+    stopTimer();
+    startedAtRef.current = null;
+    activeStrokeRef.current = null;
+    startedByActiveStrokeRef.current = false;
+    strokesRef.current = [];
+    phaseRef.current = "waiting";
+
+    setActiveStroke(null);
+    setStrokes([]);
+    setPhase("waiting");
+    setRemainingMs(FIXED_DURATION_SEC * 1000);
+  }, [stopTimer]);
+
+  const cancelStroke = useCallback(() => {
+    if (!activeStrokeRef.current) return;
+    activeStrokeRef.current = null;
+    setActiveStroke(null);
+
+    if (startedByActiveStrokeRef.current && strokesRef.current.length === 0) {
+      resetSession();
+      return;
+    }
+    startedByActiveStrokeRef.current = false;
+  }, [resetSession]);
+
   const undo = useCallback(() => {
     if (phaseRef.current !== "drawing") return;
     const next = strokesRef.current.slice(0, -1);
@@ -187,19 +218,6 @@ export function useDrawingSession(
     onCompleteRef.current?.(finalStrokes);
   }, [commitActiveStroke, stopTimer]);
 
-  const resetSession = useCallback(() => {
-    stopTimer();
-    startedAtRef.current = null;
-    activeStrokeRef.current = null;
-    strokesRef.current = [];
-    phaseRef.current = "waiting";
-
-    setActiveStroke(null);
-    setStrokes([]);
-    setPhase("waiting");
-    setRemainingMs(FIXED_DURATION_SEC * 1000);
-  }, [stopTimer]);
-
   return {
     phase,
     durationSec: FIXED_DURATION_SEC,
@@ -209,6 +227,7 @@ export function useDrawingSession(
     beginStroke,
     appendPoint,
     endStroke,
+    cancelStroke,
     undo,
     finishEarly,
     resetSession,
