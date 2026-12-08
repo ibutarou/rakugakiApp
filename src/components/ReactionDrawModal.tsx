@@ -297,6 +297,66 @@ function ReactionDrawDialogBody({
     onClose();
   };
 
+  const isCustomColorSelected = !BRUSH_COLORS.some(
+    (color) => color.hex.toLowerCase() === selectedColor.toLowerCase(),
+  );
+
+  const colorPickerControls = (
+    <div
+      role="group"
+      aria-label="ペンの色"
+      className="flex flex-wrap items-center gap-1.5"
+    >
+      {BRUSH_COLORS.map((color) => {
+        const selected =
+          selectedColor.toLowerCase() === color.hex.toLowerCase();
+        return (
+          <button
+            key={color.id}
+            type="button"
+            onClick={() => setSelectedColor(color.hex)}
+            aria-label={color.label}
+            aria-pressed={selected}
+            className={`h-6 w-6 rounded-full transition ${
+              selected
+                ? "scale-110 ring-2 ring-[#3D352E] ring-offset-2 ring-offset-[#FFFDF9]"
+                : "ring-1 ring-[#D9CEBF] hover:scale-105"
+            }`}
+            style={{ backgroundColor: color.hex }}
+          />
+        );
+      })}
+
+      <label
+        title="好きな色を選ぶ"
+        className={`relative flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition ${
+          isCustomColorSelected
+            ? "scale-110 ring-2 ring-[#3D352E] ring-offset-2 ring-offset-[#FFFDF9]"
+            : "ring-1 ring-[#D9CEBF] hover:scale-105"
+        }`}
+        style={{
+          background: isCustomColorSelected
+            ? selectedColor
+            : "conic-gradient(from 0deg, #D97757, #D9A441, #6B8E6E, #6A8EAE, #9B7E9E, #D97757)",
+        }}
+      >
+        <input
+          type="color"
+          value={selectedColor}
+          onChange={(e) => setSelectedColor(e.target.value)}
+          aria-label="好きな色を自由に選ぶ"
+          className="sr-only"
+        />
+        <span
+          aria-hidden="true"
+          className="flex h-3 w-3 items-center justify-center rounded-full bg-[#FFFDF9]/90 text-[9px] font-bold leading-none text-[#3D352E]"
+        >
+          +
+        </span>
+      </label>
+    </div>
+  );
+
   const canSubmit = strokes.length > 0 && !isSubmitting;
   const headingText =
     mode.kind === "preset"
@@ -421,35 +481,16 @@ function ReactionDrawDialogBody({
           )}
         </div>
 
-        {/* プリセットモード: 色と太さ + 1手戻る/消す / 自由描きモード: 1手戻る/消すのみ */}
-        {isPreset ? (
-          <div className="mt-3 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div
-                role="group"
-                aria-label="スタンプの色"
-                className="flex flex-wrap items-center gap-1.5"
-              >
-                {BRUSH_COLORS.map((color) => {
-                  const selected = selectedColor === color.hex;
-                  return (
-                    <button
-                      key={color.id}
-                      type="button"
-                      onClick={() => setSelectedColor(color.hex)}
-                      aria-label={color.label}
-                      aria-pressed={selected}
-                      className={`h-6 w-6 rounded-full transition ${
-                        selected
-                          ? "scale-110 ring-2 ring-[#3D352E] ring-offset-2 ring-offset-[#FFFDF9]"
-                          : "ring-1 ring-[#D9CEBF] hover:scale-105"
-                      }`}
-                      style={{ backgroundColor: color.hex }}
-                    />
-                  );
-                })}
-              </div>
+        {/* プリセット・自由描き共通で色を自由に変更可能（プリセットのみ太さも調整可能） */}
+        <div className="mt-3 space-y-2">
+          <div
+            className={`flex flex-wrap items-center gap-2 ${
+              isPreset ? "justify-between" : "justify-center"
+            }`}
+          >
+            {colorPickerControls}
 
+            {isPreset && (
               <div
                 role="group"
                 aria-label="スタンプの太さ"
@@ -478,29 +519,10 @@ function ReactionDrawDialogBody({
                   );
                 })}
               </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={handleUndo}
-                disabled={strokes.length === 0 || isSubmitting}
-                className="rounded-full bg-[#EFE7DA]/85 px-3 py-1.5 text-xs font-bold text-[#4D433A] transition hover:bg-[#E7DAC7] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                1手戻る
-              </button>
-              <button
-                type="button"
-                onClick={handleClear}
-                disabled={strokes.length === 0 || isSubmitting}
-                className="rounded-full bg-[#F5E4DC]/90 px-3 py-1.5 text-xs font-bold text-[#A55237] transition hover:bg-[#EED5C9] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                消す
-              </button>
-            </div>
+            )}
           </div>
-        ) : (
-          <div className="mt-3 grid grid-cols-2 gap-2">
+
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={handleUndo}
@@ -518,7 +540,7 @@ function ReactionDrawDialogBody({
               消す
             </button>
           </div>
-        )}
+        </div>
 
         {/* フッターアクション */}
         <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[#EFE7DA] pt-3">

@@ -252,7 +252,7 @@ interface BlankDrawingPageContentProps {
 }
 
 /**
- * 本の先頭に並ぶ「空いている白紙ページ」の描画・ツール操作エリア。
+ * 本の最後に並ぶ「空いている白紙ページ」の描画・ツール操作エリア。
  */
 function BlankDrawingPageContent({
   blankPage,
@@ -479,8 +479,8 @@ interface BookPageViewProps {
 }
 
 /**
- * ルーム内の1ページ閲覧・先頭白紙ページ描画の統合画面（「本の片側1ページ」調の3段構成）。
- * 先頭の空き白紙ページ p.1 と、既存投稿 p.2〜p.(N+1) を1つのページ列としてシームレスに行き来できる。
+ * ルーム内の1ページ閲覧・末尾白紙ページ描画の統合画面（「本の片側1ページ」調の3段構成）。
+ * 既存投稿 p.1〜p.N と、末尾の空き白紙ページ p.(N+1) を1つのページ列としてシームレスに行き来できる。
  */
 export function BookPageView({
   roomName,
@@ -509,13 +509,15 @@ export function BookPageView({
     pages.length,
   );
   const totalBookSlots = effectiveTotalPageCount + 1;
-  const blankSlotIndex = 0;
+  const blankSlotIndex = pages.length;
   const maxSlotIndex = totalSlots - 1;
   const safeSlotIndex = Math.min(Math.max(0, activeSlotIndex), maxSlotIndex);
   const isBlankPage = safeSlotIndex === blankSlotIndex;
-  const currentArtworkPage = isBlankPage ? null : pages[safeSlotIndex - 1];
+  const currentArtworkPage = isBlankPage ? null : pages[safeSlotIndex];
   const currentAbsolutePageNumber =
-    isBlankPage || !currentArtworkPage ? 1 : currentArtworkPage.pageNumber;
+    isBlankPage || !currentArtworkPage
+      ? totalBookSlots
+      : currentArtworkPage.pageNumber;
 
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [copiedTarget, setCopiedTarget] = useState<"code" | "url" | null>(null);
@@ -574,7 +576,11 @@ export function BookPageView({
     blankPage.phase === "drawing";
   const hasOpenConfirmDialog =
     deleteTargetPage !== null || isLeaveConfirmOpen;
-  const canPrev = !isNavigationLocked && !hasOpenConfirmDialog && safeSlotIndex > 0;
+  const canPrev =
+    !isNavigationLocked &&
+    !hasOpenConfirmDialog &&
+    (safeSlotIndex > 0 ||
+      (safeSlotIndex === 0 && hasMoreOlder && Boolean(onLoadOlderPages)));
   const canNext =
     !isNavigationLocked && !hasOpenConfirmDialog && safeSlotIndex < maxSlotIndex;
 
@@ -583,7 +589,7 @@ export function BookPageView({
 
   const handleGoPrev = useCallback(() => {
     if (!canPrev) return;
-    if (safeSlotIndex === 1 && hasMoreOlder && onLoadOlderPages) {
+    if (safeSlotIndex === 0 && hasMoreOlder && onLoadOlderPages) {
       void onLoadOlderPages({ moveToPrevious: true });
       return;
     }
@@ -915,11 +921,11 @@ export function BookPageView({
         </div>
       )}
 
-      {/* 中央（先頭の空き白紙ページ または 閲覧ページ） */}
+      {/* 中央（末尾の空き白紙ページ または 閲覧ページ） */}
       <article
         aria-label={
           isBlankPage || !currentArtworkPage
-            ? `p.${safeSlotIndex + 1} 白紙ページ`
+            ? `p.${totalBookSlots} 白紙ページ`
             : `p.${currentArtworkPage.pageNumber} ${currentArtworkPage.name}のページ`
         }
         onTouchStart={handleTouchStart}
@@ -1055,7 +1061,7 @@ export function BookPageView({
                 type="button"
                 onClick={() =>
                   void onLoadOlderPages({
-                    moveToPrevious: safeSlotIndex === 1,
+                    moveToPrevious: safeSlotIndex === 0,
                   })
                 }
                 disabled={isLoadingOlder}
