@@ -1,7 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
-import { getNormalizedPoint, renderStrokes } from "@/lib/canvasRenderer";
+import {
+  getNormalizedPoint,
+  renderStrokes,
+  renderTraceImage,
+  TRACE_IMAGE_OPACITY,
+} from "@/lib/canvasRenderer";
 import type {
   PlaybackStatus,
   SessionPhase,
@@ -22,6 +27,7 @@ interface DrawingCanvasProps {
   onBeginStroke: (color: string, sizeRatio: number, point: StrokePoint) => void;
   onAppendPoint: (point: StrokePoint) => void;
   onEndStroke: () => void;
+  traceImage?: HTMLImageElement | null;
   compact?: boolean;
 }
 
@@ -38,9 +44,11 @@ export function DrawingCanvas({
   onBeginStroke,
   onAppendPoint,
   onEndStroke,
+  traceImage = null,
   compact = false,
 }: DrawingCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const traceCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasSizeRef = useRef<{ width: number; height: number }>({
     width: 0,
@@ -54,6 +62,31 @@ export function DrawingCanvas({
     playbackStatus === "playing" || playbackStatus === "paused";
   const canDraw =
     (phase === "waiting" || phase === "drawing") && !isPlaybackActive;
+  const activeTraceImage =
+    phase === "finished" || isPlaybackActive ? null : traceImage;
+
+  const drawTraceLayer = useCallback(() => {
+    const traceCanvas = traceCanvasRef.current;
+    if (!traceCanvas) return;
+    const ctx = traceCanvas.getContext("2d");
+    if (!ctx) return;
+
+    const { width, height } = canvasSizeRef.current;
+    if (width <= 0 || height <= 0) return;
+
+    renderTraceImage(
+      ctx,
+      activeTraceImage,
+      width,
+      height,
+      TRACE_IMAGE_OPACITY,
+    );
+  }, [activeTraceImage]);
+
+  const drawTraceLayerRef = useRef(drawTraceLayer);
+  useEffect(() => {
+    drawTraceLayerRef.current = drawTraceLayer;
+  }, [drawTraceLayer]);
 
   const drawCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -88,6 +121,7 @@ export function DrawingCanvas({
   // キャンバスサイズ変更に追従し、devicePixelRatio と割合座標で再描画する
   useEffect(() => {
     const container = containerRef.current;
+    const traceCanvas = traceCanvasRef.current;
     const canvas = canvasRef.current;
     if (!container || !canvas) return;
 
@@ -98,6 +132,16 @@ export function DrawingCanvas({
       const dpr = window.devicePixelRatio || 1;
 
       canvasSizeRef.current = { width, height };
+
+      if (traceCanvas) {
+        traceCanvas.width = Math.round(width * dpr);
+        traceCanvas.height = Math.round(height * dpr);
+        const traceCtx = traceCanvas.getContext("2d");
+        if (traceCtx) {
+          traceCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+      }
+
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
 
@@ -105,6 +149,7 @@ export function DrawingCanvas({
       if (ctx) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
+      drawTraceLayerRef.current();
       drawCanvasRef.current();
     };
 
@@ -119,6 +164,11 @@ export function DrawingCanvas({
       observer.disconnect();
     };
   }, []);
+
+  // 下絵画像やフェーズ切替時のみ背面レイヤーを再描画する（pointermove ごとの再描画を避ける）
+  useEffect(() => {
+    drawTraceLayer();
+  }, [drawTraceLayer]);
 
   // ストロークや再生時刻の変化に応じて再描画
   useEffect(() => {
@@ -284,6 +334,13 @@ export function DrawingCanvas({
         className="pointer-events-none absolute bottom-0 right-0 h-3 w-3 border-b border-r border-[#CFC1AE]/80"
       />
 
+      {/* 背面: トレース用下絵レイヤー（ローカル表示専用） */}
+      <canvas
+        ref={traceCanvasRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 block h-full w-full select-none"
+      />
+
       <canvas
         ref={canvasRef}
         draggable={false}
@@ -302,14 +359,20 @@ export function DrawingCanvas({
         }`}
       />
 
-      {/* 白紙待機中の案内（描き始めると即座に20秒カウントダウン開始） */}
-      {phase === "waiting" && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4 text-center">
-          <p className="rounded-full bg-[#FAF6F0]/80 px-3.5 py-1.5 text-xs font-medium text-[#7A6D60] sm:text-sm">
-            ここをなぞると20秒カウントダウンが始まります
-          </p>
-        </div>
-      )}
+      {/* 白紙待機中の薄いプレースホルダー（0本かつ下絵未設定時のみ表示） */}
+      {phase === "waiting" &&
+        strokes.length === 0 &&
+        activeStroke === null &&
+        !activeTraceImage && (
+          <div className="pointer-events-none absolute inset-0 flex select-none flex-col items-center justify-center gap-1 p-4 text-center">
+            <p className="text-base font-bold tracking-wide text-[#9A8C7D]/60 sm:text-lg">
+              いま何してる？
+            </p>
+            <p className="text-[11px] font-medium text-[#A89A8B]/75 sm:text-xs">
+              今の気分を描こう・描き始めると20秒スタート
+            </p>
+          </div>
+        )}
 
       {/* 終了後の控えめなロック表示 */}
       {phase === "finished" && !isPlaybackActive && (

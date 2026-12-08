@@ -138,3 +138,38 @@ export function renderStrokes(
     renderStroke(ctx, stroke, width, height, maxTimeMs);
   }
 }
+
+/** 下絵レイヤーの不透明度 */
+export const TRACE_IMAGE_OPACITY = 0.25;
+
+/**
+ * 下絵用画像をキャンバス領域内にアスペクト比維持・中央配置（object-fit: contain 相当）で薄く描画する。
+ * 画像未設定（null）時はレイヤーをクリアする。
+ */
+export function renderTraceImage(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement | null,
+  canvasWidth: number,
+  canvasHeight: number,
+  opacity = TRACE_IMAGE_OPACITY,
+): void {
+  if (canvasWidth <= 0 || canvasHeight <= 0) return;
+
+  ctx.clearRect(0, 0, canvasWidth, canvasHeight);
+  if (!image) return;
+
+  const imgWidth = image.naturalWidth || image.width;
+  const imgHeight = image.naturalHeight || image.height;
+  if (imgWidth <= 0 || imgHeight <= 0) return;
+
+  const scale = Math.min(canvasWidth / imgWidth, canvasHeight / imgHeight);
+  const drawWidth = imgWidth * scale;
+  const drawHeight = imgHeight * scale;
+  const offsetX = (canvasWidth - drawWidth) / 2;
+  const offsetY = (canvasHeight - drawHeight) / 2;
+
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  ctx.drawImage(image, offsetX, offsetY, drawWidth, drawHeight);
+  ctx.restore();
+}

@@ -7,7 +7,6 @@ import type { PlaybackSpeed, PlaybackStatus } from "@/types/drawing";
 const PLAYBACK_SPEEDS: PlaybackSpeed[] = [1, 2, 3];
 
 interface ResultPanelProps {
-  promptText: string;
   strokeCount: number;
   hasAnyStrokes: boolean;
   playbackStatus: PlaybackStatus;
@@ -29,10 +28,9 @@ interface ResultPanelProps {
 
 /**
  * 終了フェーズ（finished）専用の紙面下部パネル。
- * ランダムお題のふりかえり、軌跡再生コントロール、共有ルームへの投稿／もくじ戻りを提供する。
+ * 軌跡再生コントロール、共有ルームへの投稿／もくじ戻りを提供する。
  */
 export function ResultPanel({
-  promptText,
   strokeCount,
   hasAnyStrokes,
   playbackStatus,
@@ -67,18 +65,12 @@ export function ResultPanel({
       aria-label="お絵描きリザルト"
       className="mt-auto flex shrink-0 flex-col gap-2 border-t border-[#E6DDD0] pt-2.5"
     >
-      {/* 上段: お題のふりかえり＋再生速度 */}
+      {/* 上段: 描き終わりステータス＋画数＋再生速度 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span className="shrink-0 rounded-full bg-[#EFE7DA] px-2 py-0.5 text-[10px] font-bold text-[#6E6256]">
-            お題
+          <span className="shrink-0 rounded-full bg-[#FAE8E0] px-2.5 py-0.5 text-[11px] font-bold text-[#B85B3C]">
+            20秒のらくがき
           </span>
-          <p
-            className="min-w-0 truncate text-xs font-bold text-[#3D352E] sm:text-sm"
-            title={promptText}
-          >
-            {promptText}
-          </p>
           <span className="shrink-0 rounded-full bg-[#EFE7DA]/75 px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#7A6D60]">
             あなた {strokeCount}画
           </span>

@@ -6,6 +6,7 @@ import { DrawingCanvas } from "@/components/DrawingCanvas";
 import { MemberTileCanvas } from "@/components/MemberTileCanvas";
 import { ResultPanel } from "@/components/ResultPanel";
 import { Toolbar } from "@/components/Toolbar";
+import { TraceImageControls } from "@/components/TraceImageControls";
 import { useStrokePlayback } from "@/hooks/useStrokePlayback";
 import { hasViewedPage, markPageAsViewed } from "@/lib/clientStorage";
 import type {
@@ -51,7 +52,6 @@ export interface BlankPageControls {
   activeStroke: Stroke | null;
   selectedColor: string;
   selectedSizeRatio: number;
-  promptText: string;
   playbackStatus: PlaybackStatus;
   playbackSpeed: PlaybackSpeed;
   playbackTimeMs: number | null;
@@ -59,15 +59,16 @@ export interface BlankPageControls {
   authorName: string;
   isSubmitting: boolean;
   submitError: { message: string; hint?: string } | null;
+  traceImage: HTMLImageElement | null;
+  isTraceImageLoading: boolean;
+  traceImageError: string | null;
   getElapsedMs: () => number;
-  onStartSession: () => void;
   onBeginStroke: (color: string, sizeRatio: number, point: StrokePoint) => void;
   onAppendPoint: (point: StrokePoint) => void;
   onEndStroke: () => void;
   onUndo: () => void;
   onFinishEarly: () => void;
   onReset: () => void;
-  onRerollPrompt: () => void;
   onSelectColor: (hex: string) => void;
   onSelectSize: (sizeRatio: number) => void;
   onTogglePlayback: () => void;
@@ -75,6 +76,8 @@ export interface BlankPageControls {
   onSelectSpeed: (speed: PlaybackSpeed) => void;
   onChangeAuthorName: (name: string) => void;
   onSubmitPage: () => void;
+  onSelectTraceFile: (file: File | null) => void;
+  onClearTraceImage: () => void;
 }
 
 interface BookPageContentProps {
@@ -98,20 +101,8 @@ function BookPageContent({ page }: BookPageContentProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* お題と投稿メタ情報 */}
-      <div className="shrink-0 space-y-1.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 rounded-full bg-[#EFE7DA] px-2 py-0.5 text-[10px] font-bold text-[#6E6256]">
-            お題
-          </span>
-          <p
-            className="min-w-0 flex-1 truncate text-xs font-bold text-[#3D352E] sm:text-sm"
-            title={page.promptText || "お題なし"}
-          >
-            {page.promptText || "お題なし"}
-          </p>
-        </div>
-
+      {/* 投稿メタ情報 */}
+      <div className="shrink-0">
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span
@@ -158,7 +149,7 @@ interface BlankDrawingPageContentProps {
 }
 
 /**
- * 本の末尾に並ぶ「空いている白紙ページ」の描画・ツール操作エリア。
+ * 本の先頭に並ぶ「空いている白紙ページ」の描画・ツール操作エリア。
  */
 function BlankDrawingPageContent({ blankPage }: BlankDrawingPageContentProps) {
   const remainingSec = Math.ceil(blankPage.remainingMs / 1000);
@@ -167,47 +158,26 @@ function BlankDrawingPageContent({ blankPage }: BlankDrawingPageContentProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* お題と20秒カウントダウン（1行） */}
+      {/* 下絵コントロールと20秒カウントダウン */}
       <div className="flex shrink-0 items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span className="shrink-0 rounded-full bg-[#EFE7DA] px-2 py-0.5 text-[10px] font-bold text-[#6E6256]">
-            お題
-          </span>
-          <p
-            className="min-w-0 flex-1 truncate text-xs font-bold text-[#3D352E] sm:text-sm"
-            title={blankPage.promptText}
-          >
-            {blankPage.promptText}
-          </p>
+        <div className="min-w-0 flex-1">
+          {blankPage.phase !== "finished" ? (
+            <TraceImageControls
+              hasTraceImage={blankPage.traceImage !== null}
+              isLoading={blankPage.isTraceImageLoading}
+              canSelect={blankPage.phase === "waiting" && !blankPage.isSubmitting}
+              canClear={!blankPage.isSubmitting}
+              onSelectFile={blankPage.onSelectTraceFile}
+              onClear={blankPage.onClearTraceImage}
+            />
+          ) : (
+            <span className="text-xs font-bold text-[#6E6256]">
+              20秒のらくがき
+            </span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {blankPage.phase === "waiting" && (
-            <button
-              type="button"
-              onClick={blankPage.onRerollPrompt}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#EFE7DA]/85 px-2.5 py-1 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                className="h-3 w-3"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22" />
-                <path d="m18 2 4 4-4 4" />
-                <path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2" />
-                <path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8" />
-                <path d="m18 14 4 4-4 4" />
-              </svg>
-              別のお題
-            </button>
-          )}
-
           {blankPage.phase === "drawing" && (
             <button
               type="button"
@@ -234,6 +204,12 @@ function BlankDrawingPageContent({ blankPage }: BlankDrawingPageContentProps) {
         </div>
       </div>
 
+      {blankPage.traceImageError && blankPage.phase !== "finished" && (
+        <p role="alert" className="mt-1 shrink-0 text-[11px] font-bold text-[#A54428]">
+          {blankPage.traceImageError}
+        </p>
+      )}
+
       {/* 中央の枠なし紙面キャンバス */}
       <div className="flex min-h-0 flex-1 items-center justify-center py-1.5 sm:py-2">
         <DrawingCanvas
@@ -250,14 +226,16 @@ function BlankDrawingPageContent({ blankPage }: BlankDrawingPageContentProps) {
           onBeginStroke={blankPage.onBeginStroke}
           onAppendPoint={blankPage.onAppendPoint}
           onEndStroke={blankPage.onEndStroke}
+          traceImage={
+            blankPage.phase === "finished" ? null : blankPage.traceImage
+          }
         />
       </div>
 
-      {/* 下部: 描き始め導線・カラーパレット・ツール（終了後は投稿パネル） */}
+      {/* 下部: タイマー案内・カラーパレット・ツール（終了後は投稿パネル） */}
       {blankPage.phase === "finished" ? (
         <ResultPanel
           hideFooterNav
-          promptText={blankPage.promptText}
           strokeCount={blankPage.strokes.length}
           hasAnyStrokes={blankPage.strokes.length > 0}
           playbackStatus={blankPage.playbackStatus}
@@ -277,20 +255,15 @@ function BlankDrawingPageContent({ blankPage }: BlankDrawingPageContentProps) {
       ) : (
         <div className="shrink-0 pt-1">
           {blankPage.phase === "waiting" && (
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-1.5 text-xs text-[#7A6D60]">
-                <span className="shrink-0 rounded-full bg-[#E9F0E6] px-2 py-0.5 text-[10px] font-bold text-[#4E6E52]">
-                  20秒（固定）
-                </span>
-                <span className="truncate font-medium">描くかボタンで開始</span>
-              </div>
-              <button
-                type="button"
-                onClick={blankPage.onStartSession}
-                className="shrink-0 rounded-full bg-[#D97757] px-3.5 py-1 text-xs font-bold text-white transition hover:bg-[#C96747] active:scale-95"
-              >
-                描き始める
-              </button>
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs text-[#7A6D60]">
+              <span className="shrink-0 rounded-full bg-[#E9F0E6] px-2 py-0.5 text-[10px] font-bold text-[#4E6E52]">
+                20秒（固定）
+              </span>
+              <span className="truncate font-medium">
+                {blankPage.traceImage
+                  ? "下絵をなぞり始めるとタイマー開始"
+                  : "描き始めるとタイマー開始"}
+              </span>
             </div>
           )}
 
@@ -325,8 +298,8 @@ interface BookPageViewProps {
 }
 
 /**
- * ルーム内の1ページ閲覧・末尾白紙ページ描画の統合画面（「本の片側1ページ」調の3段構成）。
- * 既存投稿 p.1〜p.N と、末尾の空き白紙ページ p.(N+1) を1つのページ列としてシームレスに行き来できる。
+ * ルーム内の1ページ閲覧・先頭白紙ページ描画の統合画面（「本の片側1ページ」調の3段構成）。
+ * 先頭の空き白紙ページ p.1 と、既存投稿 p.2〜p.(N+1) を1つのページ列としてシームレスに行き来できる。
  */
 export function BookPageView({
   roomName,
@@ -343,15 +316,16 @@ export function BookPageView({
   blankPage,
 }: BookPageViewProps) {
   const totalSlots = pages.length + 1;
-  const blankSlotIndex = pages.length;
-  const safeSlotIndex = Math.min(Math.max(0, activeSlotIndex), blankSlotIndex);
+  const blankSlotIndex = 0;
+  const maxSlotIndex = totalSlots - 1;
+  const safeSlotIndex = Math.min(Math.max(0, activeSlotIndex), maxSlotIndex);
   const isBlankPage = safeSlotIndex === blankSlotIndex;
-  const currentArtworkPage = isBlankPage ? null : pages[safeSlotIndex];
+  const currentArtworkPage = isBlankPage ? null : pages[safeSlotIndex - 1];
 
   const isNavigationLocked = isBlankPage && blankPage.isSubmitting;
   const isDrawingNow = isBlankPage && blankPage.phase === "drawing";
   const canPrev = !isNavigationLocked && safeSlotIndex > 0;
-  const canNext = !isNavigationLocked && safeSlotIndex < blankSlotIndex;
+  const canNext = !isNavigationLocked && safeSlotIndex < maxSlotIndex;
 
   const [copiedTarget, setCopiedTarget] = useState<"code" | "url" | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -384,7 +358,7 @@ export function BookPageView({
 
       if (event.key === "ArrowLeft" && safeSlotIndex > 0) {
         onSelectSlot(safeSlotIndex - 1);
-      } else if (event.key === "ArrowRight" && safeSlotIndex < blankSlotIndex) {
+      } else if (event.key === "ArrowRight" && safeSlotIndex < maxSlotIndex) {
         onSelectSlot(safeSlotIndex + 1);
       }
     };
@@ -394,9 +368,9 @@ export function BookPageView({
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [
-    blankSlotIndex,
     isDrawingNow,
     isNavigationLocked,
+    maxSlotIndex,
     onSelectSlot,
     safeSlotIndex,
     totalSlots,
@@ -648,12 +622,12 @@ export function BookPageView({
         </div>
       )}
 
-      {/* 中央（閲覧ページ または 末尾の空き白紙ページ） */}
+      {/* 中央（先頭の空き白紙ページ または 閲覧ページ） */}
       <article
         aria-label={
-          isBlankPage
+          isBlankPage || !currentArtworkPage
             ? `p.${safeSlotIndex + 1} 白紙ページ`
-            : `p.${currentArtworkPage!.pageNumber} ${currentArtworkPage!.name}のページ`
+            : `p.${currentArtworkPage.pageNumber} ${currentArtworkPage.name}のページ`
         }
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
@@ -759,7 +733,7 @@ export function BookPageView({
                     );
                   }
 
-                  const page = pages[item];
+                  const page = pages[item - 1];
                   return (
                     <button
                       key={page.id}
