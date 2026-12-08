@@ -207,3 +207,62 @@ export function useRecentRooms(): RecentRoomEntry[] {
     () => EMPTY_RECENT_ROOMS,
   );
 }
+
+const VIEWED_PAGE_IDS_STORAGE_KEY = "rakugaki-app:viewed-page-ids:v1";
+const MAX_VIEWED_PAGE_IDS = 500;
+
+const viewedPageIdsMemory = new Set<string>();
+let viewedPageIdsHydrated = false;
+
+function loadViewedPageIds(): Set<string> {
+  if (viewedPageIdsHydrated || typeof window === "undefined") {
+    return viewedPageIdsMemory;
+  }
+
+  viewedPageIdsHydrated = true;
+  try {
+    const raw = window.sessionStorage.getItem(VIEWED_PAGE_IDS_STORAGE_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const id of parsed) {
+          if (typeof id === "string" && id.length > 0) {
+            viewedPageIdsMemory.add(id);
+          }
+        }
+      }
+    }
+  } catch {
+    // sessionStorage が利用できない環境ではメモリ上の記録のみを使う
+  }
+
+  return viewedPageIdsMemory;
+}
+
+export function hasViewedPage(pageId: string): boolean {
+  if (!pageId) return false;
+  return loadViewedPageIds().has(pageId);
+}
+
+export function markPageAsViewed(pageId: string): void {
+  if (!pageId) return;
+  const set = loadViewedPageIds();
+  if (set.has(pageId)) return;
+
+  set.add(pageId);
+  while (set.size > MAX_VIEWED_PAGE_IDS) {
+    const oldest = set.values().next().value;
+    if (oldest === undefined) break;
+    set.delete(oldest);
+  }
+
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(
+      VIEWED_PAGE_IDS_STORAGE_KEY,
+      JSON.stringify(Array.from(set)),
+    );
+  } catch {
+    // sessionStorage が利用できない環境では無視する
+  }
+}
