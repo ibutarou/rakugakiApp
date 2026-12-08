@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import { NextResponse } from "next/server";
+import { isReactionKind } from "@/constants/reactions";
 import type { Stroke } from "@/types/drawing";
+import type { PageReactionRecord } from "@/types/reaction";
 import type {
   ApiErrorCode,
   ApiErrorPayload,
@@ -104,6 +106,22 @@ export async function ensureSchema(): Promise<void> {
         CREATE INDEX IF NOT EXISTS idx_drawing_pages_expires_at
           ON drawing_pages (expires_at)
       `;
+
+      await sql`
+        CREATE TABLE IF NOT EXISTS page_reactions (
+          id TEXT PRIMARY KEY,
+          page_id TEXT NOT NULL REFERENCES drawing_pages(id) ON DELETE CASCADE,
+          kind VARCHAR(16) NOT NULL CHECK (kind IN ('like', 'heart', 'laugh', 'cry', 'question', 'clap', 'free')),
+          author_name VARCHAR(24) NOT NULL,
+          strokes JSONB NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_page_reactions_page_created
+          ON page_reactions (page_id, created_at ASC)
+      `;
     })().catch((error) => {
       schemaReadyPromise = null;
       throw error;
@@ -191,6 +209,15 @@ export interface DrawingPageRow {
   expires_at: string | Date;
 }
 
+export interface PageReactionRow {
+  id: string;
+  page_id: string;
+  kind: string;
+  author_name: string;
+  strokes: unknown;
+  created_at: string | Date;
+}
+
 export function mapRoomRow(row: RoomRow): RoomSummary {
   return {
     id: row.id,
@@ -203,7 +230,21 @@ export function mapRoomRow(row: RoomRow): RoomSummary {
   };
 }
 
-export function mapDrawingPageRow(row: DrawingPageRow): DrawingPageRecord {
+export function mapPageReactionRow(row: PageReactionRow): PageReactionRecord {
+  return {
+    id: row.id,
+    pageId: row.page_id,
+    kind: isReactionKind(row.kind) ? row.kind : "free",
+    authorName: row.author_name,
+    strokes: parseStrokesColumn(row.strokes),
+    createdAt: toIsoString(row.created_at),
+  };
+}
+
+export function mapDrawingPageRow(
+  row: DrawingPageRow,
+  reactions: PageReactionRecord[] = [],
+): DrawingPageRecord {
   const strokes = parseStrokesColumn(row.strokes);
   return {
     id: row.id,
@@ -215,6 +256,7 @@ export function mapDrawingPageRow(row: DrawingPageRow): DrawingPageRecord {
     durationSec: Number(row.duration_sec) || 20,
     createdAt: toIsoString(row.created_at),
     expiresAt: toIsoString(row.expires_at),
+    reactions,
   };
 }
 

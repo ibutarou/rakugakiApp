@@ -1,4 +1,5 @@
 import type { Stroke } from "@/types/drawing";
+import type { PageReactionRecord } from "@/types/reaction";
 
 /** APIエラー種別 */
 export type ApiErrorCode =
@@ -40,6 +41,7 @@ export interface DrawingPageRecord {
   durationSec: number;
   createdAt: string;
   expiresAt: string;
+  reactions: PageReactionRecord[];
 }
 
 /** ルーム詳細取得APIのレスポンス */

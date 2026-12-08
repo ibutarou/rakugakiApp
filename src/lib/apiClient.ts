@@ -1,4 +1,8 @@
 import type {
+  CreateReactionInput,
+  PageReactionRecord,
+} from "@/types/reaction";
+import type {
   ApiErrorCode,
   ApiErrorPayload,
   CreatePageInput,
@@ -114,6 +118,20 @@ export async function createRoomPage(
 ): Promise<{ page: DrawingPageRecord }> {
   return requestJson<{ page: DrawingPageRecord }>(
     `/api/rooms/${encodeURIComponent(code)}/pages`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function createPageReaction(
+  code: string,
+  pageId: string,
+  input: CreateReactionInput,
+): Promise<{ reaction: PageReactionRecord }> {
+  return requestJson<{ reaction: PageReactionRecord }>(
+    `/api/rooms/${encodeURIComponent(code)}/pages/${encodeURIComponent(pageId)}/reactions`,
     {
       method: "POST",
       body: JSON.stringify(input),

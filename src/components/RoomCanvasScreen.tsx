@@ -16,8 +16,16 @@ function normalizeCode(raw: string): string {
 }
 
 function SharedRoomScreen({ roomCode }: { roomCode: string }) {
-  const { room, pages, isLoading, isRefreshing, error, reload, appendPage } =
-    useRoomDetail(roomCode);
+  const {
+    room,
+    pages,
+    isLoading,
+    isRefreshing,
+    error,
+    reload,
+    appendPage,
+    appendReaction,
+  } = useRoomDetail(roomCode);
 
   useEffect(() => {
     if (room) {
@@ -117,6 +125,7 @@ function SharedRoomScreen({ roomCode }: { roomCode: string }) {
       isRefreshing={isRefreshing}
       onRefreshPages={reload}
       onPageCreated={appendPage}
+      onReactionCreated={appendReaction}
     />
   );
 }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DrawingCanvas } from "@/components/DrawingCanvas";
 import { MemberTileCanvas } from "@/components/MemberTileCanvas";
+import { PageReactionBar } from "@/components/PageReactionBar";
 import { ResultPanel } from "@/components/ResultPanel";
 import { Toolbar } from "@/components/Toolbar";
 import { TraceImageControls } from "@/components/TraceImageControls";
@@ -17,6 +18,11 @@ import type {
   StrokePoint,
 } from "@/types/drawing";
 import type { BookPage } from "@/types/member";
+import type {
+  ReactionKind,
+  ReactionPresetId,
+  ReactionPresetMap,
+} from "@/types/reaction";
 
 const SWIPE_THRESHOLD_PX = 48;
 
@@ -81,15 +87,35 @@ export interface BlankPageControls {
   onClearTraceImage: () => void;
 }
 
+export interface PageReactionControls {
+  presets: ReactionPresetMap;
+  isSubmitting: boolean;
+  submittingKey: string | null;
+  errorMessage: string | null;
+  onClearError: () => void;
+  onSavePreset: (presetId: ReactionPresetId, strokes: Stroke[]) => void;
+  onSendReaction: (
+    pageId: string,
+    kind: ReactionKind,
+    strokes: Stroke[],
+  ) => Promise<boolean>;
+  onSaveAndSendPreset: (
+    pageId: string,
+    presetId: ReactionPresetId,
+    strokes: Stroke[],
+  ) => Promise<boolean>;
+}
+
 interface BookPageContentProps {
   page: BookPage;
+  reactionControls?: PageReactionControls;
 }
 
 /**
  * 絵本の1ページ分の描画内容と初回閲覧時の自動軌跡再生。
  * page.id ごとにマウントし直すことでページめくり時に再生状態を初期化する。
  */
-function BookPageContent({ page }: BookPageContentProps) {
+function BookPageContent({ page, reactionControls }: BookPageContentProps) {
   const [shouldAutoPlay] = useState(() => !hasViewedPage(page.id));
   const handlePlaybackComplete = useCallback(() => {
     markPageAsViewed(page.id);
@@ -133,7 +159,7 @@ function BookPageContent({ page }: BookPageContentProps) {
       </div>
 
       {/* メインの枠なしイラスト */}
-      <div className="flex min-h-0 flex-1 items-center justify-center py-3 sm:py-4">
+      <div className="flex min-h-0 flex-1 items-center justify-center py-2 sm:py-3">
         <MemberTileCanvas
           memberName={page.name}
           strokes={page.strokes}
@@ -141,6 +167,22 @@ function BookPageContent({ page }: BookPageContentProps) {
           emptyMessage="線はまだ描かれませんでした"
         />
       </div>
+
+      {/* イラストを隠さない下部リアクション帯・選択パネル */}
+      {reactionControls && (
+        <PageReactionBar
+          pageId={page.id}
+          reactions={page.reactions}
+          presets={reactionControls.presets}
+          isSubmitting={reactionControls.isSubmitting}
+          submittingKey={reactionControls.submittingKey}
+          errorMessage={reactionControls.errorMessage}
+          onClearError={reactionControls.onClearError}
+          onSavePreset={reactionControls.onSavePreset}
+          onSendReaction={reactionControls.onSendReaction}
+          onSaveAndSendPreset={reactionControls.onSaveAndSendPreset}
+        />
+      )}
     </div>
   );
 }
@@ -301,6 +343,7 @@ interface BookPageViewProps {
   onDismissNotice?: () => void;
   onRefresh?: () => void;
   onSelectSlot: (nextIndex: number) => void;
+  reactionControls?: PageReactionControls;
   blankPage: BlankPageControls;
 }
 
@@ -320,6 +363,7 @@ export function BookPageView({
   onDismissNotice,
   onRefresh,
   onSelectSlot,
+  reactionControls,
   blankPage,
 }: BookPageViewProps) {
   const totalSlots = pages.length + 1;
@@ -352,6 +396,7 @@ export function BookPageView({
     if (totalSlots <= 1 || isDrawingNow || isNavigationLocked) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"]')) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -427,7 +472,7 @@ export function BookPageView({
     const target = event.target as HTMLElement | null;
     const ignoredSelector = isBlankPage
       ? "[data-canvas-viewport], canvas, button, a, input, textarea, select"
-      : "button, a, input, textarea, select";
+      : "[data-reaction-panel], [role='dialog'], button, a, input, textarea, select";
     if (target?.closest(ignoredSelector)) {
       touchStartRef.current = null;
       return;
@@ -464,7 +509,7 @@ export function BookPageView({
     const target = event.target as HTMLElement | null;
     const ignoredSelector = isBlankPage
       ? "[data-canvas-viewport], canvas, button, a, input, textarea, select"
-      : "button, a, input, textarea, select";
+      : "[data-reaction-panel], [role='dialog'], button, a, input, textarea, select";
     if (target?.closest(ignoredSelector)) {
       mouseStartRef.current = null;
       return;
@@ -662,6 +707,7 @@ export function BookPageView({
             <BookPageContent
               key={currentArtworkPage.id}
               page={currentArtworkPage}
+              reactionControls={reactionControls}
             />
           )
         )}

@@ -5,12 +5,15 @@ import {
   isValidRoomCodeFormat,
   jsonApiError,
   mapDrawingPageRow,
+  mapPageReactionRow,
   mapRoomRow,
   normalizeRoomCode,
   toApiErrorResponse,
   type DrawingPageRow,
+  type PageReactionRow,
   type RoomRow,
 } from "@/lib/db";
+import type { PageReactionRecord } from "@/types/reaction";
 
 /**
  * ルームコードからルーム情報と有効期限内の落書きページ一覧（expires_at > NOW()）を取得する。
@@ -70,7 +73,30 @@ export async function GET(
       ORDER BY created_at ASC
     `) as DrawingPageRow[];
 
-    const pages = pageRows.map(mapDrawingPageRow);
+    const reactionsByPageId = new Map<string, PageReactionRecord[]>();
+    if (pageRows.length > 0) {
+      const pageIds = pageRows.map((row) => row.id);
+      const reactionRows = (await sql`
+        SELECT id, page_id, kind, author_name, strokes, created_at
+        FROM page_reactions
+        WHERE page_id = ANY(${pageIds})
+        ORDER BY created_at ASC
+      `) as PageReactionRow[];
+
+      for (const reactionRow of reactionRows) {
+        const mapped = mapPageReactionRow(reactionRow);
+        const list = reactionsByPageId.get(mapped.pageId);
+        if (list) {
+          list.push(mapped);
+        } else {
+          reactionsByPageId.set(mapped.pageId, [mapped]);
+        }
+      }
+    }
+
+    const pages = pageRows.map((row) =>
+      mapDrawingPageRow(row, reactionsByPageId.get(row.id) ?? []),
+    );
     const room = mapRoomRow({
       ...roomRow,
       active_page_count: pages.length,

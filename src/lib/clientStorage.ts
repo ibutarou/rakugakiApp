@@ -1,13 +1,24 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import {
+  REACTION_MAX_STROKES,
+  REACTION_MAX_TOTAL_POINTS,
+  REACTION_PRESET_IDS,
+} from "@/constants/reactions";
+import { validateAndSanitizeStrokes } from "@/lib/strokeValidation";
+import type { Stroke } from "@/types/drawing";
+import type { ReactionPresetId, ReactionPresetMap } from "@/types/reaction";
 
 const NICKNAME_STORAGE_KEY = "rakugaki-app:nickname:v1";
 const MY_PAGE_IDS_STORAGE_KEY = "rakugaki-app:my-page-ids:v1";
 const RECENT_ROOMS_STORAGE_KEY = "rakugaki-app:recent-rooms:v1";
+const REACTION_PRESETS_STORAGE_KEY = "rakugaki-app:reaction-presets:v1";
+const MY_PAGE_REACTIONS_STORAGE_KEY = "rakugaki-app:my-page-reactions:v1";
 
 const MAX_MY_PAGE_IDS = 200;
 const MAX_RECENT_ROOMS = 12;
+const MAX_MY_PAGE_REACTIONS = 200;
 
 export interface RecentRoomEntry {
   code: string;
@@ -26,8 +37,12 @@ let cachedMyPageIds: string[] = [];
 let cachedRecentRoomsRaw: string | null | undefined = undefined;
 let cachedRecentRooms: RecentRoomEntry[] = [];
 
+let cachedReactionPresetsRaw: string | null | undefined = undefined;
+let cachedReactionPresets: ReactionPresetMap = {};
+
 const EMPTY_STRING_ARRAY: string[] = [];
 const EMPTY_RECENT_ROOMS: RecentRoomEntry[] = [];
+const EMPTY_REACTION_PRESETS: ReactionPresetMap = {};
 
 function notifyClientStorage(): void {
   for (const listener of listeners) {
@@ -49,11 +64,13 @@ function subscribeClientStorage(listener: () => void): () => void {
       event.key === null ||
       event.key === NICKNAME_STORAGE_KEY ||
       event.key === MY_PAGE_IDS_STORAGE_KEY ||
-      event.key === RECENT_ROOMS_STORAGE_KEY
+      event.key === RECENT_ROOMS_STORAGE_KEY ||
+      event.key === REACTION_PRESETS_STORAGE_KEY
     ) {
       cachedNicknameRaw = undefined;
       cachedMyPageIdsRaw = undefined;
       cachedRecentRoomsRaw = undefined;
+      cachedReactionPresetsRaw = undefined;
       listener();
     }
   };
@@ -206,6 +223,128 @@ export function useRecentRooms(): RecentRoomEntry[] {
     getRecentRooms,
     () => EMPTY_RECENT_ROOMS,
   );
+}
+
+export function getReactionPresets(): ReactionPresetMap {
+  const raw = safeGetItem(REACTION_PRESETS_STORAGE_KEY);
+  if (cachedReactionPresetsRaw === raw) return cachedReactionPresets;
+
+  cachedReactionPresetsRaw = raw;
+  if (!raw) {
+    cachedReactionPresets = EMPTY_REACTION_PRESETS;
+    return cachedReactionPresets;
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === "object" && parsed !== null) {
+      const record = parsed as Record<string, unknown>;
+      const next: ReactionPresetMap = {};
+
+      for (const presetId of REACTION_PRESET_IDS) {
+        const entry = record[presetId];
+        if (typeof entry !== "object" || entry === null) continue;
+        const candidate = entry as Record<string, unknown>;
+        const checked = validateAndSanitizeStrokes(candidate.strokes, {
+          maxStrokes: REACTION_MAX_STROKES,
+          maxTotalPoints: REACTION_MAX_TOTAL_POINTS,
+        });
+        if (!checked.ok) continue;
+
+        next[presetId] = {
+          presetId,
+          strokes: checked.strokes,
+          updatedAt:
+            typeof candidate.updatedAt === "string"
+              ? candidate.updatedAt
+              : new Date().toISOString(),
+        };
+      }
+
+      cachedReactionPresets = next;
+      return cachedReactionPresets;
+    }
+  } catch {
+    // 破損時は空マップにフォールバック
+  }
+
+  cachedReactionPresets = EMPTY_REACTION_PRESETS;
+  return cachedReactionPresets;
+}
+
+export function saveReactionPreset(
+  presetId: ReactionPresetId,
+  strokes: Stroke[],
+): void {
+  const checked = validateAndSanitizeStrokes(strokes, {
+    maxStrokes: REACTION_MAX_STROKES,
+    maxTotalPoints: REACTION_MAX_TOTAL_POINTS,
+  });
+  if (!checked.ok) return;
+
+  const current = getReactionPresets();
+  const next: ReactionPresetMap = {
+    ...current,
+    [presetId]: {
+      presetId,
+      strokes: checked.strokes,
+      updatedAt: new Date().toISOString(),
+    },
+  };
+
+  safeSetItem(REACTION_PRESETS_STORAGE_KEY, JSON.stringify(next));
+  cachedReactionPresetsRaw = undefined;
+  notifyClientStorage();
+}
+
+export function useReactionPresets(): ReactionPresetMap {
+  return useSyncExternalStore(
+    subscribeClientStorage,
+    getReactionPresets,
+    () => EMPTY_REACTION_PRESETS,
+  );
+}
+
+type PageReactionIdEntry = [string, string];
+
+function readMyPageReactionEntries(): PageReactionIdEntry[] {
+  const raw = safeGetItem(MY_PAGE_REACTIONS_STORAGE_KEY);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is PageReactionIdEntry =>
+        Array.isArray(item) &&
+        item.length === 2 &&
+        typeof item[0] === "string" &&
+        item[0].length > 0 &&
+        typeof item[1] === "string" &&
+        item[1].length > 0,
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function getMyPageReactionId(pageId: string): string | null {
+  if (!pageId) return null;
+  const entries = readMyPageReactionEntries();
+  const found = entries.find(([pid]) => pid === pageId);
+  return found ? found[1] : null;
+}
+
+export function rememberMyPageReactionId(
+  pageId: string,
+  reactionId: string,
+): void {
+  if (!pageId || !reactionId) return;
+  const entries = readMyPageReactionEntries().filter(([pid]) => pid !== pageId);
+  const next: PageReactionIdEntry[] = [
+    [pageId, reactionId] as PageReactionIdEntry,
+    ...entries,
+  ].slice(0, MAX_MY_PAGE_REACTIONS);
+  safeSetItem(MY_PAGE_REACTIONS_STORAGE_KEY, JSON.stringify(next));
 }
 
 const VIEWED_PAGE_IDS_STORAGE_KEY = "rakugaki-app:viewed-page-ids:v1";

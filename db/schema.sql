@@ -32,5 +32,17 @@ CREATE INDEX IF NOT EXISTS idx_drawing_pages_room_active
 CREATE INDEX IF NOT EXISTS idx_drawing_pages_expires_at
   ON drawing_pages (expires_at);
 
+CREATE TABLE IF NOT EXISTS page_reactions (
+  id TEXT PRIMARY KEY,
+  page_id TEXT NOT NULL REFERENCES drawing_pages(id) ON DELETE CASCADE,
+  kind VARCHAR(16) NOT NULL CHECK (kind IN ('like', 'heart', 'laugh', 'cry', 'question', 'clap', 'free')),
+  author_name VARCHAR(24) NOT NULL,
+  strokes JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_page_reactions_page_created
+  ON page_reactions (page_id, created_at ASC);
+
 -- 期限切れページの物理削除クエリ（定期クリーンアップや /api/cleanup から実行）
 -- DELETE FROM drawing_pages WHERE expires_at <= NOW();

@@ -13,6 +13,7 @@ import {
   FREE_DRAWING_PROMPT_TEXT,
 } from "@/constants/drawing";
 import { useDrawingSession } from "@/hooks/useDrawingSession";
+import { usePageReactions } from "@/hooks/usePageReactions";
 import { useStrokePlayback } from "@/hooks/useStrokePlayback";
 import { useTraceImage } from "@/hooks/useTraceImage";
 import { ApiClientError, createRoomPage } from "@/lib/apiClient";
@@ -28,6 +29,7 @@ import {
   getAuthorAccentClass,
 } from "@/lib/timeFormat";
 import type { BookPage } from "@/types/member";
+import type { PageReactionRecord } from "@/types/reaction";
 import type { CanvasRoomInfo, DrawingPageRecord } from "@/types/room";
 
 interface RakugakiAppProps {
@@ -36,6 +38,7 @@ interface RakugakiAppProps {
   isRefreshing?: boolean;
   onRefreshPages?: () => Promise<void>;
   onPageCreated?: (page: DrawingPageRecord) => void;
+  onReactionCreated?: (pageId: string, reaction: PageReactionRecord) => void;
 }
 
 type PageCursor = { kind: "artwork"; index: number } | { kind: "blank" };
@@ -50,6 +53,7 @@ export function RakugakiApp({
   isRefreshing = false,
   onRefreshPages,
   onPageCreated,
+  onReactionCreated,
 }: RakugakiAppProps) {
   const isFreeCanvas = room?.isFreeCanvas ?? true;
 
@@ -94,6 +98,7 @@ export function RakugakiApp({
         expiresAt: record.expiresAt,
         remainingLabel: formatRemainingTime(record.expiresAt),
         strokes: record.strokes,
+        reactions: record.reactions ?? [],
       };
     });
   }, [isFreeCanvas, myPageIdSet, pages]);
@@ -106,6 +111,11 @@ export function RakugakiApp({
   const session = useDrawingSession();
   const playback = useStrokePlayback(session.strokes);
   const trace = useTraceImage();
+  const pageReactions = usePageReactions({
+    roomCode: isFreeCanvas ? undefined : room?.code,
+    authorName,
+    onReactionCreated,
+  });
 
   const activeSlotIndex =
     bookPages.length === 0 || pageCursor.kind === "blank"
@@ -214,6 +224,16 @@ export function RakugakiApp({
           onRefreshPages ? () => void onRefreshPages() : undefined
         }
         onSelectSlot={handleSelectSlot}
+        reactionControls={{
+          presets: pageReactions.presets,
+          isSubmitting: pageReactions.isSubmitting,
+          submittingKey: pageReactions.submittingKey,
+          errorMessage: pageReactions.errorMessage,
+          onClearError: pageReactions.clearError,
+          onSavePreset: pageReactions.savePreset,
+          onSendReaction: pageReactions.sendReaction,
+          onSaveAndSendPreset: pageReactions.saveAndSendPreset,
+        }}
         blankPage={{
           phase: session.phase,
           remainingMs: session.remainingMs,

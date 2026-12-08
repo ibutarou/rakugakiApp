@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiClientError, fetchRoomDetail } from "@/lib/apiClient";
+import type { PageReactionRecord } from "@/types/reaction";
 import type {
   ApiErrorCode,
   DrawingPageRecord,
@@ -22,6 +23,7 @@ export interface UseRoomDetailReturn {
   error: RoomDetailErrorState | null;
   reload: () => Promise<void>;
   appendPage: (page: DrawingPageRecord) => void;
+  appendReaction: (pageId: string, reaction: PageReactionRecord) => void;
 }
 
 function toDetailError(err: unknown): RoomDetailErrorState {
@@ -125,6 +127,27 @@ export function useRoomDetail(roomCode: string): UseRoomDetailReturn {
     );
   }, []);
 
+  const appendReaction = useCallback(
+    (pageId: string, reaction: PageReactionRecord) => {
+      setPages((prev) =>
+        prev.map((page) => {
+          if (page.id !== pageId) return page;
+          const existing = page.reactions ?? [];
+          const hasExisting = existing.some((item) => item.id === reaction.id);
+          return {
+            ...page,
+            reactions: hasExisting
+              ? existing.map((item) =>
+                  item.id === reaction.id ? reaction : item,
+                )
+              : [...existing, reaction],
+          };
+        }),
+      );
+    },
+    [],
+  );
+
   return {
     room,
     pages,
@@ -133,5 +156,6 @@ export function useRoomDetail(roomCode: string): UseRoomDetailReturn {
     error,
     reload,
     appendPage,
+    appendReaction,
   };
 }

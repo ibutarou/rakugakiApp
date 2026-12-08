@@ -17,13 +17,26 @@ function round4(value: number): number {
   return Math.round(value * 10000) / 10000;
 }
 
+export interface StrokeValidationOptions {
+  maxStrokes?: number;
+  maxTotalPoints?: number;
+  emptyMessage?: string;
+}
+
 /**
  * クライアントから送信されたストローク配列を検証・正規化する。
  * x, y は 0.0〜1.0 の割合座標、sizeRatio は 0.001〜0.2 に制限する。
  */
 export function validateAndSanitizeStrokes(
   input: unknown,
+  options?: StrokeValidationOptions,
 ): StrokeValidationResult {
+  const maxStrokes = options?.maxStrokes ?? MAX_STROKES;
+  const maxTotalPoints = options?.maxTotalPoints ?? MAX_TOTAL_POINTS;
+  const emptyMessage =
+    options?.emptyMessage ??
+    "1本以上の線が描かれているページのみ投稿できます。";
+
   if (!Array.isArray(input)) {
     return { ok: false, message: "ストロークデータの形式が不正です。" };
   }
@@ -31,15 +44,15 @@ export function validateAndSanitizeStrokes(
   if (input.length === 0) {
     return {
       ok: false,
-      message: "1本以上の線が描かれているページのみ投稿できます。",
+      message: emptyMessage,
     };
   }
 
-  if (input.length > MAX_STROKES) {
+  if (input.length > maxStrokes) {
     return {
       ok: false,
       tooLarge: true,
-      message: `ストローク数が上限（${MAX_STROKES}本）を超えています。`,
+      message: `ストローク数が上限（${maxStrokes}本）を超えています。`,
     };
   }
 
@@ -79,7 +92,7 @@ export function validateAndSanitizeStrokes(
     }
 
     totalPoints += candidate.points.length;
-    if (totalPoints > MAX_TOTAL_POINTS) {
+    if (totalPoints > maxTotalPoints) {
       return {
         ok: false,
         tooLarge: true,
