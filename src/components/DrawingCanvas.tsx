@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useRef } from "react";
 import {
   computePinchViewport,
+  computeWheelPanViewport,
+  computeWheelZoomScaleFactor,
   computeWheelZoomViewport,
+  normalizeWheelDelta,
   useCanvasViewport,
   type Point2D,
 } from "@/hooks/useCanvasViewport";
@@ -265,20 +268,34 @@ export function DrawingCanvas({
     };
 
     const handleWheel = (event: WheelEvent) => {
-      if (!event.ctrlKey) return;
       event.preventDefault();
 
-      const rect = container.getBoundingClientRect();
-      const localX = event.clientX - rect.left;
-      const localY = event.clientY - rect.top;
-      const scaleFactor = Math.exp(-event.deltaY * 0.01);
       const { width, height } = canvasSizeRef.current;
+      const deltaX = normalizeWheelDelta(event.deltaX, event.deltaMode, width);
+      const deltaY = normalizeWheelDelta(event.deltaY, event.deltaMode, height);
 
-      const nextViewport = computeWheelZoomViewport(
+      if (event.ctrlKey) {
+        const rect = container.getBoundingClientRect();
+        const localX = event.clientX - rect.left;
+        const localY = event.clientY - rect.top;
+        const scaleFactor = computeWheelZoomScaleFactor(deltaY);
+
+        const nextViewport = computeWheelZoomViewport(
+          viewportRef.current,
+          localX,
+          localY,
+          scaleFactor,
+          width,
+          height,
+        );
+        setViewport(nextViewport);
+        return;
+      }
+
+      const nextViewport = computeWheelPanViewport(
         viewportRef.current,
-        localX,
-        localY,
-        scaleFactor,
+        deltaX,
+        deltaY,
         width,
         height,
       );

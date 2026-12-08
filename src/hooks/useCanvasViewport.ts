@@ -7,6 +7,9 @@ import type { CanvasViewport } from "@/types/drawing";
 export const MIN_ZOOM_SCALE = 1;
 export const MAX_ZOOM_SCALE = 4;
 export const ZOOM_EPSILON = 0.005;
+const WHEEL_LINE_PX = 16;
+const WHEEL_ZOOM_DELTA_CLAMP = 40;
+const WHEEL_ZOOM_SENSITIVITY = 0.008;
 
 export interface Point2D {
   x: number;
@@ -110,6 +113,34 @@ export function computePinchViewport(
 }
 
 /**
+ * wheel イベントの deltaX / deltaY を deltaMode に応じて CSS px 単位へ正規化する。
+ */
+export function normalizeWheelDelta(
+  delta: number,
+  deltaMode: number,
+  pageSize: number,
+): number {
+  if (!Number.isFinite(delta)) return 0;
+  if (deltaMode === 1) return delta * WHEEL_LINE_PX;
+  if (deltaMode === 2) return delta * (pageSize > 0 ? pageSize : 400);
+  return delta;
+}
+
+/**
+ * 正規化済み deltaY からホイールズームの倍率係数を算出する。
+ * マウスホイールの大きな1ノッチで急拡大しすぎないようデルタをクランプする。
+ */
+export function computeWheelZoomScaleFactor(deltaY: number): number {
+  const safeDelta = Number.isFinite(deltaY) ? deltaY : 0;
+  const clamped = clampNumber(
+    safeDelta,
+    -WHEEL_ZOOM_DELTA_CLAMP,
+    WHEEL_ZOOM_DELTA_CLAMP,
+  );
+  return Math.exp(-clamped * WHEEL_ZOOM_SENSITIVITY);
+}
+
+/**
  * トラックパッドのピンチ操作（Ctrl + wheel）向けに、指定したローカル座標を固定点として拡大・縮小する。
  */
 export function computeWheelZoomViewport(
@@ -137,6 +168,35 @@ export function computeWheelZoomViewport(
   return clampViewport(
     {
       scale: nextScale,
+      panX: nextPanX,
+      panY: nextPanY,
+    },
+    width,
+    height,
+  );
+}
+
+/**
+ * トラックパッド2本指スクロールや通常ホイール操作を拡大中のパン移動へ反映する。
+ * 等倍時はパンを発生させずデフォルトビューポートを維持する。
+ */
+export function computeWheelPanViewport(
+  current: CanvasViewport,
+  deltaX: number,
+  deltaY: number,
+  width: number,
+  height: number,
+): CanvasViewport {
+  if (current.scale <= MIN_ZOOM_SCALE + ZOOM_EPSILON) {
+    return DEFAULT_VIEWPORT;
+  }
+
+  const nextPanX = current.panX - (Number.isFinite(deltaX) ? deltaX : 0);
+  const nextPanY = current.panY - (Number.isFinite(deltaY) ? deltaY : 0);
+
+  return clampViewport(
+    {
+      scale: current.scale,
       panX: nextPanX,
       panY: nextPanY,
     },
