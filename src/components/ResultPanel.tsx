@@ -24,10 +24,11 @@ interface ResultPanelProps {
   submitError?: { message: string; hint?: string } | null;
   onSubmitPage?: () => void;
   onBackToPages?: () => void;
+  hideFooterNav?: boolean;
 }
 
 /**
- * 終了フェーズ（finished）専用パネル。
+ * 終了フェーズ（finished）専用の紙面下部パネル。
  * ランダムお題のふりかえり、軌跡再生コントロール、共有ルームへの投稿／もくじ戻りを提供する。
  */
 export function ResultPanel({
@@ -48,6 +49,7 @@ export function ResultPanel({
   submitError = null,
   onSubmitPage,
   onBackToPages,
+  hideFooterNav = false,
 }: ResultPanelProps) {
   const isPlaybackActive =
     playbackStatus === "playing" || playbackStatus === "paused";
@@ -63,18 +65,21 @@ export function ResultPanel({
   return (
     <section
       aria-label="お絵描きリザルト"
-      className="flex flex-col gap-3 rounded-3xl border-2 border-[#E6DDD0] bg-[#FFFDF9] p-3.5 shadow-[0_6px_20px_-6px_rgba(92,75,56,0.12)] sm:p-4"
+      className="mt-auto flex shrink-0 flex-col gap-2 border-t border-[#E6DDD0] pt-2.5"
     >
       {/* 上段: お題のふりかえり＋再生速度 */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="shrink-0 rounded-full border border-[#E0D5C3] bg-[#FAF6F0] px-2.5 py-0.5 text-[11px] font-bold text-[#6E6256]">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <span className="shrink-0 rounded-full bg-[#EFE7DA] px-2 py-0.5 text-[10px] font-bold text-[#6E6256]">
             お題
           </span>
-          <p className="truncate text-xs font-bold text-[#3D352E] sm:text-sm">
+          <p
+            className="min-w-0 truncate text-xs font-bold text-[#3D352E] sm:text-sm"
+            title={promptText}
+          >
             {promptText}
           </p>
-          <span className="shrink-0 rounded-full bg-[#FAF6F0] px-2 py-0.5 text-[11px] font-bold text-[#7A6D60]">
+          <span className="shrink-0 rounded-full bg-[#EFE7DA]/75 px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#7A6D60]">
             あなた {strokeCount}画
           </span>
         </div>
@@ -83,7 +88,7 @@ export function ResultPanel({
           <div
             role="group"
             aria-label="再生速度"
-            className="flex items-center gap-1 rounded-full border border-[#D8E2EC] bg-[#EDF3F8] p-0.5"
+            className="flex items-center gap-0.5 rounded-full bg-[#EDF3F8]/90 p-0.5"
           >
             {PLAYBACK_SPEEDS.map((spd) => {
               const isSelected = playbackSpeed === spd;
@@ -95,7 +100,7 @@ export function ResultPanel({
                   aria-pressed={isSelected}
                   className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
                     isSelected
-                      ? "bg-[#6A8EAE] text-white shadow-xs"
+                      ? "bg-[#6A8EAE] text-white"
                       : "text-[#4C6D8A] hover:bg-[#DCE7F1]"
                   }`}
                 >
@@ -109,11 +114,11 @@ export function ResultPanel({
 
       {/* 再生中・一時停止中の同期プログレスバー */}
       {isPlaybackActive && (
-        <div className="flex items-center gap-2.5 rounded-full border border-[#D8E2EC] bg-[#EDF3F8] px-3.5 py-1.5">
+        <div className="flex items-center gap-2 rounded-full bg-[#EDF3F8]/90 px-3 py-1">
           <span className="text-[11px] font-bold text-[#4C6D8A]">
             {playbackStatus === "paused" ? "一時停止" : "再生中"}
           </span>
-          <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#D8E5F0]">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#D8E5F0]">
             <div
               className="h-full rounded-full bg-[#6A8EAE] transition-[width] duration-75"
               style={{ width: `${Math.round(playbackProgress * 100)}%` }}
@@ -127,7 +132,7 @@ export function ResultPanel({
 
       {/* 共有ルーム投稿パネル（アカウント不要・ニックネーム任意） */}
       {isSharedRoom && onSubmitPage && (
-        <div className="space-y-2.5 rounded-2xl border-2 border-[#EAD4C6] bg-[#FAF6F0]/80 p-3">
+        <div className="space-y-2 rounded-2xl bg-[#EFE7DA]/65 p-2.5">
           <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
             <label
               htmlFor="result-author-name"
@@ -143,13 +148,13 @@ export function ResultPanel({
               onChange={(e) => onChangeAuthorName?.(e.target.value)}
               disabled={isSubmitting}
               placeholder={`${DEFAULT_AUTHOR_NAME}（未入力でもOK）`}
-              className="min-w-0 flex-1 rounded-xl border border-[#E0D5C3] bg-[#FFFDF9] px-3 py-1.5 text-xs font-medium text-[#3D352E] placeholder:text-[#A89A8B] focus:border-[#D97757] focus:outline-none disabled:opacity-60 sm:text-sm"
+              className="min-w-0 flex-1 rounded-xl bg-[#FFFDF9]/90 px-3 py-1.5 text-xs font-medium text-[#3D352E] placeholder:text-[#A89A8B] focus:outline-none focus:ring-2 focus:ring-[#D97757]/50 disabled:opacity-60 sm:text-sm"
             />
             <button
               type="button"
               onClick={onSubmitPage}
               disabled={!hasAnyStrokes || isSubmitting}
-              className="inline-flex shrink-0 items-center justify-center rounded-xl bg-[#D97757] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#C96747] active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+              className="inline-flex shrink-0 items-center justify-center rounded-full bg-[#D97757] px-4 py-1.5 text-xs font-bold text-white transition hover:bg-[#C96747] active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
             >
               {isSubmitting
                 ? "保存中...（初回は数秒かかることがあります）"
@@ -168,7 +173,7 @@ export function ResultPanel({
           {submitError && (
             <div
               role="alert"
-              className="rounded-xl border border-[#F0C8B8] bg-[#FAECE6] px-3 py-2 text-xs text-[#A54428]"
+              className="rounded-xl bg-[#F6E5DD] px-3 py-2 text-xs text-[#A54428]"
             >
               <p className="font-bold">{submitError.message}</p>
               {submitError.hint && (
@@ -187,10 +192,10 @@ export function ResultPanel({
           type="button"
           onClick={onTogglePlayback}
           disabled={!hasAnyStrokes}
-          className={`flex min-w-[8rem] flex-1 items-center justify-center gap-1.5 rounded-2xl border px-4 py-2.5 text-xs font-bold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm ${
+          className={`flex min-w-[8rem] flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm ${
             playbackStatus === "playing"
-              ? "border-[#B6CEE0] bg-[#DCE8F2] text-[#35546E] hover:bg-[#CFE0EE]"
-              : "border-[#C4D6E5] bg-[#E6EEF4] text-[#3F5F7B] hover:bg-[#D8E6F1]"
+              ? "bg-[#DCE8F2] text-[#35546E] hover:bg-[#CFE0EE]"
+              : "bg-[#E6EEF4]/90 text-[#3F5F7B] hover:bg-[#D8E6F1]"
           }`}
         >
           {playbackStatus === "playing" ? (
@@ -232,7 +237,7 @@ export function ResultPanel({
           <button
             type="button"
             onClick={onReplay}
-            className="rounded-2xl border border-[#C4D6E5] bg-[#FAF6F0] px-3.5 py-2.5 text-xs font-bold text-[#3F5F7B] transition hover:bg-[#EDF3F8] active:scale-95 sm:text-sm"
+            className="rounded-full bg-[#EFE7DA]/85 px-3.5 py-2 text-xs font-bold text-[#3F5F7B] transition hover:bg-[#E7DAC7] active:scale-95 sm:text-sm"
           >
             最初から
           </button>
@@ -242,7 +247,7 @@ export function ResultPanel({
           type="button"
           onClick={onReset}
           disabled={isSubmitting}
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-[#EAC8BB] bg-[#FAECE6] px-4 py-2.5 text-xs font-bold text-[#A55237] transition hover:bg-[#F6DFD5] active:scale-95 disabled:opacity-50 sm:text-sm"
+          className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[#F5E4DC]/90 px-4 py-2 text-xs font-bold text-[#A55237] transition hover:bg-[#EED5C9] active:scale-95 disabled:opacity-50 sm:text-sm"
         >
           <svg
             viewBox="0 0 24 24"
@@ -262,49 +267,51 @@ export function ResultPanel({
       </div>
 
       {/* 下段: ページ一覧へ戻る／もくじ（ホーム）へ戻る導線 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-[#DFD4C4] bg-[#FAF6F0]/70 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {onBackToPages && (
+      {!hideFooterNav && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EAE0D0] pt-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onBackToPages && (
+              <button
+                type="button"
+                onClick={onBackToPages}
+                className="inline-flex items-center gap-1 rounded-full bg-[#EFE7DA]/85 px-3 py-1 text-xs font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
+              >
+                <span>みんなのページへ</span>
+              </button>
+            )}
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 rounded-full bg-[#EFE7DA]/85 px-3 py-1 text-xs font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="h-3.5 w-3.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m15 18-6-6 6-6" />
+              </svg>
+              もくじへ戻る
+            </Link>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="hidden text-[11px] text-[#8A7B6D] sm:inline">
+              動画書き出しは今後のステップで対応予定
+            </span>
             <button
               type="button"
-              onClick={onBackToPages}
-              className="inline-flex items-center gap-1 rounded-full border border-[#E0D5C3] bg-[#FFFDF9] px-3 py-1.5 text-xs font-bold text-[#5E5348] transition hover:bg-[#F1E9DC] active:scale-95"
+              disabled
+              className="shrink-0 cursor-not-allowed rounded-full bg-[#EFE7DA]/60 px-3 py-1 text-[11px] font-bold text-[#9C8E7F]"
             >
-              <span>みんなのページへ</span>
+              動画書き出し（準備中）
             </button>
-          )}
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1 rounded-full border border-[#E0D5C3] bg-[#FFFDF9] px-3 py-1.5 text-xs font-bold text-[#5E5348] transition hover:bg-[#F1E9DC] active:scale-95"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              className="h-3.5 w-3.5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="m15 18-6-6 6-6" />
-            </svg>
-            もくじへ戻る
-          </Link>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="hidden text-[11px] text-[#7A6D60] sm:inline">
-            動画書き出しは今後のステップで対応予定
-          </span>
-          <button
-            type="button"
-            disabled
-            className="shrink-0 cursor-not-allowed rounded-full border border-[#E0D5C3] bg-[#FFFDF9] px-3 py-1 text-[11px] font-bold text-[#9C8E7F]"
-          >
-            動画書き出し（準備中）
-          </button>
-        </div>
-      </div>
+      )}
     </section>
   );
 }

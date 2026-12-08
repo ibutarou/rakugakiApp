@@ -90,17 +90,17 @@ export function MemberTileCanvas({
   return (
     <div
       ref={containerRef}
-      className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#EAE1D3] bg-[#FFFDF9]"
+      className="relative mx-auto aspect-[4/3] w-full max-w-[min(100%,calc(min(46dvh,420px)*4/3))] overflow-hidden"
     >
       <canvas
         ref={canvasRef}
         aria-label={`${memberName}の落書き`}
-        className="absolute inset-0 block h-full w-full"
+        className="absolute inset-0 block h-full w-full mix-blend-multiply"
       />
 
       {isLocked && displayTimeMs === undefined && (
         <div className="pointer-events-none absolute right-2 top-2">
-          <span className="rounded-full border border-[#F0C8B8] bg-[#FFFDF9]/95 px-2.5 py-0.5 text-[10px] font-bold text-[#B85B3C] shadow-xs">
+          <span className="rounded-full bg-[#FAECE6]/90 px-2.5 py-0.5 text-[10px] font-bold text-[#B85B3C]">
             描画ロック中
           </span>
         </div>
@@ -108,7 +108,7 @@ export function MemberTileCanvas({
 
       {emptyMessage && strokes.length === 0 && displayTimeMs === undefined && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-3 text-center">
-          <p className="rounded-xl border border-[#E6DDD0] bg-[#FAF6F0]/90 px-3 py-1.5 text-[11px] font-medium text-[#7A6D60] sm:text-xs">
+          <p className="rounded-xl bg-[#EFE7DA]/85 px-3 py-1.5 text-[11px] font-medium text-[#7A6D60] sm:text-xs">
             {emptyMessage}
           </p>
         </div>

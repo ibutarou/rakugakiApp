@@ -27,8 +27,8 @@ function SharedRoomScreen({ roomCode }: { roomCode: string }) {
 
   if (isLoading) {
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col justify-center px-3 py-6 sm:px-5">
-        <div className="space-y-2 rounded-3xl border-2 border-[#E6DDD0] bg-[#FFFDF9] p-6 text-center shadow-[0_6px_20px_-6px_rgba(92,75,56,0.12)]">
+      <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center px-4 py-6 text-center sm:border-l sm:border-[#E6DDD0]/80 sm:px-7">
+        <div className="space-y-2 py-6">
           <p className="text-sm font-bold text-[#3D352E]">
             ルーム（{roomCode}）を読み込み中...
           </p>
@@ -45,8 +45,8 @@ function SharedRoomScreen({ roomCode }: { roomCode: string }) {
     const isNotConfigured = error?.code === "DB_NOT_CONFIGURED";
 
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col justify-center px-3 py-6 sm:px-5">
-        <section className="space-y-4 rounded-3xl border-2 border-[#E6DDD0] bg-[#FFFDF9] p-6 text-center shadow-[0_6px_20px_-6px_rgba(92,75,56,0.12)] sm:p-8">
+      <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center px-4 py-6 sm:border-l sm:border-[#E6DDD0]/80 sm:px-7">
+        <section className="space-y-4 py-6 text-center">
           <div className="space-y-1.5">
             <h1 className="text-lg font-bold text-[#3D352E] sm:text-xl">
               {isNotFound
@@ -65,7 +65,7 @@ function SharedRoomScreen({ roomCode }: { roomCode: string }) {
           </div>
 
           {isNotConfigured && (
-            <div className="rounded-2xl border border-[#EAD4C6] bg-[#FAF6F0] p-3.5 text-left text-xs text-[#5E5348]">
+            <div className="rounded-xl bg-[#EFE7DA]/75 p-3.5 text-left text-xs text-[#5E5348]">
               <p className="font-bold">DB未設定時の確認ポイント:</p>
               <p className="mt-1 leading-relaxed">
                 <code>.env.local</code> に Neon の <code>DATABASE_URL</code>{" "}
@@ -79,20 +79,20 @@ function SharedRoomScreen({ roomCode }: { roomCode: string }) {
               <button
                 type="button"
                 onClick={() => void reload()}
-                className="inline-flex items-center justify-center rounded-full bg-[#6A8EAE] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#5B7E9E] active:scale-95"
+                className="inline-flex items-center justify-center rounded-full bg-[#6A8EAE] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#5B7E9E] active:scale-95"
               >
                 再試行する
               </button>
             )}
             <Link
               href="/"
-              className="inline-flex items-center justify-center rounded-full border-2 border-[#E0D5C3] bg-[#FAF6F0] px-5 py-2.5 text-sm font-bold text-[#5E5348] transition hover:bg-[#F1E9DC]"
+              className="inline-flex items-center justify-center rounded-full bg-[#EFE7DA] px-5 py-2.5 text-sm font-bold text-[#5E5348] transition hover:bg-[#E7DAC7]"
             >
               もくじへ戻る
             </Link>
             <Link
               href={`/room/${FREE_CANVAS_ROOM_ID}`}
-              className="inline-flex items-center justify-center rounded-full bg-[#D97757] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#C96747]"
+              className="inline-flex items-center justify-center rounded-full bg-[#D97757] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#C96747]"
             >
               フリーキャンバスへ
             </Link>

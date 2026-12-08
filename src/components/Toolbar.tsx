@@ -13,13 +13,13 @@ interface ToolbarProps {
 }
 
 const SIZE_DOT_PX: Record<"thin" | "medium" | "thick", string> = {
-  thin: "h-2 w-2",
-  medium: "h-3.5 w-3.5",
-  thick: "h-5 w-5",
+  thin: "h-1.5 w-1.5",
+  medium: "h-3 w-3",
+  thick: "h-4 w-4",
 };
 
 /**
- * 描画フェーズ（drawing）専用のミニマルなツールバー。
+ * 描画フェーズ専用のコンパクトな紙面下部ツールバー。
  */
 export function Toolbar({
   selectedColor,
@@ -31,12 +31,9 @@ export function Toolbar({
   onReset,
 }: ToolbarProps) {
   return (
-    <section
-      aria-label="お絵描きツールバー"
-      className="flex flex-col gap-3 rounded-3xl border-2 border-[#E6DDD0] bg-[#FFFDF9] p-3.5 shadow-[0_6px_20px_-6px_rgba(92,75,56,0.12)] sm:p-4"
-    >
+    <section aria-label="お絵描きツールバー" className="flex flex-col gap-2">
       {/* 上段: 色と太さ */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           role="group"
           aria-label="ペンの色"
@@ -52,10 +49,10 @@ export function Toolbar({
                 aria-label={color.label}
                 aria-pressed={isSelected}
                 title={color.label}
-                className={`h-8 w-8 rounded-full border-2 transition sm:h-9 sm:w-9 ${
+                className={`h-7 w-7 rounded-full transition sm:h-8 sm:w-8 ${
                   isSelected
-                    ? "scale-110 border-[#3D352E] ring-2 ring-[#E8DCCB] ring-offset-2"
-                    : "border-[#FFFDF9] ring-1 ring-[#D9CEBF] hover:scale-105"
+                    ? "scale-110 ring-2 ring-[#3D352E] ring-offset-2 ring-offset-[#FAF6F0]"
+                    : "ring-1 ring-[#D9CEBF] hover:scale-105"
                 }`}
                 style={{ backgroundColor: color.hex }}
               />
@@ -66,7 +63,7 @@ export function Toolbar({
         <div
           role="group"
           aria-label="ペンの太さ"
-          className="flex items-center gap-1.5 rounded-2xl border border-[#E6DDD0] bg-[#FAF6F0] p-1"
+          className="flex items-center gap-1 rounded-full bg-[#EFE7DA]/85 p-0.5"
         >
           {BRUSH_SIZES.map((size) => {
             const isSelected = selectedSizeRatio === size.sizeRatio;
@@ -78,10 +75,10 @@ export function Toolbar({
                 aria-label={`太さ: ${size.label}`}
                 aria-pressed={isSelected}
                 title={size.label}
-                className={`flex h-8 min-w-[2.5rem] items-center justify-center rounded-xl px-2 transition ${
+                className={`flex h-7 min-w-[2.25rem] items-center justify-center rounded-full px-2 transition ${
                   isSelected
-                    ? "bg-[#FFFDF9] shadow-sm ring-1 ring-[#D5C9B8]"
-                    : "hover:bg-[#F1E9DC]"
+                    ? "bg-[#FAF6F0] ring-1 ring-[#D5C9B8]"
+                    : "hover:bg-[#E7DAC7]"
                 }`}
               >
                 <span
@@ -100,11 +97,11 @@ export function Toolbar({
           type="button"
           onClick={onUndo}
           disabled={!canUndo}
-          className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#E0D5C3] bg-[#FAF6F0] px-3 py-2.5 text-xs font-bold text-[#4D433A] transition hover:bg-[#F1E9DC] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
+          className="flex items-center justify-center gap-1.5 rounded-full bg-[#EFE7DA]/85 px-3 py-1.5 text-xs font-bold text-[#4D433A] transition hover:bg-[#E7DAC7] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <svg
             viewBox="0 0 24 24"
-            className="h-4 w-4"
+            className="h-3.5 w-3.5"
             fill="none"
             stroke="currentColor"
             strokeWidth="2.2"
@@ -121,11 +118,11 @@ export function Toolbar({
         <button
           type="button"
           onClick={onReset}
-          className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#EAC8BB] bg-[#FAECE6] px-3 py-2.5 text-xs font-bold text-[#A55237] transition hover:bg-[#F6DFD5] active:scale-95 sm:text-sm"
+          className="flex items-center justify-center gap-1.5 rounded-full bg-[#F5E4DC]/90 px-3 py-1.5 text-xs font-bold text-[#A55237] transition hover:bg-[#EED5C9] active:scale-95"
         >
           <svg
             viewBox="0 0 24 24"
-            className="h-4 w-4"
+            className="h-3.5 w-3.5"
             fill="none"
             stroke="currentColor"
             strokeWidth="2.2"
