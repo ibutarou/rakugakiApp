@@ -10,7 +10,7 @@ const zenMaruGothic = Zen_Maru_Gothic({
 });
 
 export const metadata: Metadata = {
-  title: "らくがきタイマー | リアルタイム落書き共有アプリ MVP",
+  title: "リアルタイム落書き共有アプリ MVP",
   description:
     "制限時間付きでお絵描きして、描画軌跡をアニメーション再生できる落書きアプリのMVP",
 };

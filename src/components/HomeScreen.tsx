@@ -90,7 +90,7 @@ export function HomeScreen() {
             </svg>
           </span>
           <h1 className="truncate text-lg font-bold tracking-tight text-[#3D352E] sm:text-xl">
-            らくがきタイマー
+            タイトル未定
           </h1>
         </div>
 
