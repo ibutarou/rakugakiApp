@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef } from "react";
 import { BookCoverPreview } from "@/components/BookCoverPreview";
+import { resolveRoomCoverColor } from "@/constants/bookCover";
 import type { RoomSummary } from "@/types/room";
 
 export interface RoomContextMenuTrigger {
@@ -191,7 +192,7 @@ export function RoomCard({
       >
         <BookCoverPreview
           title={displayTitle}
-          coverColor={room.cover?.color}
+          coverColor={resolveRoomCoverColor(room.cover?.color, room.code)}
           coverStyle={room.cover?.style}
           coverStrokes={room.cover?.strokes}
           pageCount={room.activePageCount}

@@ -7,6 +7,8 @@ import {
   BOOK_COVER_COLOR_PRESETS,
   BOOK_COVER_STYLE_OPTIONS,
   isValidCoverHexColor,
+  pickDeterministicBookCoverColor,
+  resolveRoomCoverColor,
   type BookCoverStyle,
 } from "@/constants/bookCover";
 import { updateRoomCover, ApiClientError } from "@/lib/apiClient";
@@ -57,8 +59,8 @@ function CoverSettingsDialogBody({
     initialStrokesOverride !== undefined && initialStrokesOverride !== null;
 
   const [activeTab, setActiveTab] = useState<CoverSettingsTab>(initialTab);
-  const [selectedColor, setSelectedColor] = useState<string | null>(
-    currentCover?.color ?? null,
+  const [selectedColor, setSelectedColor] = useState<string>(() =>
+    resolveRoomCoverColor(currentCover?.color, roomCode),
   );
   const [selectedStyle, setSelectedStyle] = useState<BookCoverStyle>(
     currentCover?.style ?? "plain",
@@ -113,21 +115,16 @@ function CoverSettingsDialogBody({
 
   const trimmedTitle = coverTitle.trim();
   const previewTitle = trimmedTitle || roomName;
-  const isCustomColorActive =
-    selectedColor !== null &&
-    !BOOK_COVER_COLOR_PRESETS.some(
-      (preset) =>
-        preset.hex !== null &&
-        preset.hex.toUpperCase() === selectedColor.toUpperCase(),
-    );
-  const customPickerValue =
-    selectedColor && isValidCoverHexColor(selectedColor)
-      ? selectedColor
-      : "#D88263";
+  const isCustomColorActive = !BOOK_COVER_COLOR_PRESETS.some(
+    (preset) => preset.hex.toUpperCase() === selectedColor.toUpperCase(),
+  );
+  const customPickerValue = isValidCoverHexColor(selectedColor)
+    ? selectedColor
+    : "#D88263";
 
   const handleResetDefault = () => {
     if (isSaving) return;
-    setSelectedColor(null);
+    setSelectedColor(pickDeterministicBookCoverColor(roomCode));
     setSelectedStyle("plain");
     setCoverTitle("");
     setCoverStrokes([]);
@@ -338,10 +335,7 @@ function CoverSettingsDialogBody({
                 <div className="flex flex-wrap items-center gap-2">
                   {BOOK_COVER_COLOR_PRESETS.map((preset) => {
                     const isSelected =
-                      preset.hex === null
-                        ? selectedColor === null
-                        : selectedColor?.toUpperCase() ===
-                          preset.hex.toUpperCase();
+                      selectedColor.toUpperCase() === preset.hex.toUpperCase();
                     return (
                       <button
                         key={preset.id}

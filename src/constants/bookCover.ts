@@ -21,14 +21,14 @@ export function isValidCoverHexColor(value: string): boolean {
 export interface BookCoverColorPreset {
   id: string;
   label: string;
-  /** DB保存値（null はデフォルトの紙表紙） */
-  hex: string | null;
+  /** DB保存値 */
+  hex: string;
   /** スウォッチ表示用カラー */
   swatchHex: string;
 }
 
 export const BOOK_COVER_COLOR_PRESETS: readonly BookCoverColorPreset[] = [
-  { id: "paper", label: "紙のしろ（既定）", hex: null, swatchHex: "#FFFDF8" },
+  { id: "paper", label: "紙のしろ", hex: "#FFFDF8", swatchHex: "#FFFDF8" },
   { id: "cream", label: "生成り", hex: "#F5EAD8", swatchHex: "#F5EAD8" },
   { id: "terracotta", label: "テラコッタ", hex: "#D88263", swatchHex: "#D88263" },
   { id: "sage", label: "セージ", hex: "#76977A", swatchHex: "#76977A" },
@@ -38,6 +38,49 @@ export const BOOK_COVER_COLOR_PRESETS: readonly BookCoverColorPreset[] = [
   { id: "cocoa", label: "ココア", hex: "#8E715B", swatchHex: "#8E715B" },
   { id: "sumi", label: "すみ", hex: "#433B34", swatchHex: "#433B34" },
 ] as const;
+
+export const BOOK_COVER_RANDOM_COLORS: readonly string[] = [
+  "#F5EAD8",
+  "#D88263",
+  "#76977A",
+  "#6A8AA6",
+  "#C89B54",
+  "#9A7D9D",
+  "#8E715B",
+  "#433B34",
+] as const;
+
+/**
+ * 白以外のプリセットカラーからランダムに1色を返す（新規ルーム作成の初期値用）。
+ */
+export function pickRandomBookCoverColor(): string {
+  const index = Math.floor(Math.random() * BOOK_COVER_RANDOM_COLORS.length);
+  return BOOK_COVER_RANDOM_COLORS[index];
+}
+
+/**
+ * ルームコード等から決定的に白以外の表紙カラーを選ぶ（色未設定の既存ルーム表示用）。
+ */
+export function pickDeterministicBookCoverColor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return BOOK_COVER_RANDOM_COLORS[hash % BOOK_COVER_RANDOM_COLORS.length];
+}
+
+/**
+ * 表紙カラーを解決する。明示指定がなければルームコード由来の色（白以外）にフォールバックする。
+ */
+export function resolveRoomCoverColor(
+  coverColor: string | null | undefined,
+  roomCode: string,
+): string {
+  if (typeof coverColor === "string" && isValidCoverHexColor(coverColor)) {
+    return coverColor.trim().toUpperCase();
+  }
+  return pickDeterministicBookCoverColor(roomCode);
+}
 
 export interface BookCoverStyleOption {
   id: BookCoverStyle;

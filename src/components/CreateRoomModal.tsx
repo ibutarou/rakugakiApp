@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { Icon } from "@/components/ui/Icon";
 import {
   BOOK_COVER_COLOR_PRESETS,
   BOOK_COVER_STYLE_OPTIONS,
+  pickRandomBookCoverColor,
   type BookCoverStyle,
 } from "@/constants/bookCover";
 import { ApiClientError, fetchRoomDetail } from "@/lib/apiClient";
@@ -58,7 +60,9 @@ function CreateRoomDialogBody({
 
   const [roomName, setRoomName] = useState("");
   const [roomDescription, setRoomDescription] = useState("");
-  const [coverColor, setCoverColor] = useState<string | null>(null);
+  const [coverColor, setCoverColor] = useState<string>(() =>
+    pickRandomBookCoverColor(),
+  );
   const [coverStyle, setCoverStyle] = useState<BookCoverStyle>("plain");
   const [isCreating, setIsCreating] = useState(false);
   const [createError, setCreateError] = useState<{
@@ -126,18 +130,13 @@ function CreateRoomDialogBody({
     setCreateError(null);
 
     try {
-      const hasCustomCover = coverColor !== null || coverStyle !== "plain";
       const created = await onCreateRoom({
         name: trimmed,
         description: roomDescription.trim(),
-        ...(hasCustomCover
-          ? {
-              cover: {
-                color: coverColor,
-                style: coverStyle,
-              },
-            }
-          : {}),
+        cover: {
+          color: coverColor,
+          style: coverStyle,
+        },
       });
       onCreated(created);
     } catch (err) {
@@ -166,19 +165,19 @@ function CreateRoomDialogBody({
         role="dialog"
         aria-modal="true"
         aria-labelledby="room-modal-title"
-        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl bg-[#FFFDF9] p-5 text-[#3D352E]"
+        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-paper p-5 text-ink shadow-xl"
       >
         <div className="flex items-start justify-between gap-2 pb-3">
           <div>
             <h2 id="room-modal-title" className="text-base font-bold">
               {activeTab === "join"
                 ? "コードで本に参加する"
-                : "あたらしい本（ルーム）をつくる"}
+                : "あたらしい本をつくる"}
             </h2>
-            <p className="mt-0.5 text-xs text-[#7A6D60]">
+            <p className="mt-0.5 text-xs text-ink-soft">
               {activeTab === "join"
                 ? "友達から共有されたコードを入力してください（ログイン不要）"
-                : "6桁のルームコードを発行して友達に送れます"}
+                : "招待コードを発行して、友達と一緒に描けます"}
             </p>
           </div>
           <button
@@ -186,57 +185,45 @@ function CreateRoomDialogBody({
             onClick={() => !isBusy && onClose()}
             disabled={isBusy}
             aria-label="閉じる"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FAF6F0] text-[#6E6256] transition hover:bg-[#EFE7DA] disabled:opacity-50"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-line bg-paper-warm/70 text-ink-soft transition hover:border-line-strong hover:bg-paper-deep hover:text-ink disabled:opacity-50"
           >
-            <svg
-              viewBox="0 0 24 24"
-              className="h-4 w-4"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
+            <Icon name="close" size="sm" />
           </button>
         </div>
 
-        {/* タブ切替（参加 / 作成） */}
+        {/* タブ切替（作成 / 参加） */}
         <div
           role="tablist"
-          aria-label="ルーム操作の切り替え"
-          className="mb-4 grid grid-cols-2 gap-1 rounded-full bg-[#FAF6F0] p-1"
+          aria-label="本の操作の切り替え"
+          className="mb-4 grid grid-cols-2 gap-1 rounded-xl border border-line bg-paper-warm/70 p-1"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "join"}
-            disabled={isBusy}
-            onClick={() => setActiveTab("join")}
-            className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${
-              activeTab === "join"
-                ? "bg-[#FFFDF9] text-[#3D352E] ring-1 ring-[#E6DDD0]"
-                : "text-[#7A6D60] hover:text-[#3D352E]"
-            } disabled:opacity-60`}
-          >
-            コードで参加
-          </button>
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === "create"}
             disabled={isBusy}
             onClick={() => setActiveTab("create")}
-            className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${
+            className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
               activeTab === "create"
-                ? "bg-[#FFFDF9] text-[#3D352E] ring-1 ring-[#E6DDD0]"
-                : "text-[#7A6D60] hover:text-[#3D352E]"
+                ? "bg-paper text-ink shadow-2xs ring-1 ring-line"
+                : "text-ink-soft hover:text-ink"
             } disabled:opacity-60`}
           >
             本をつくる
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "join"}
+            disabled={isBusy}
+            onClick={() => setActiveTab("join")}
+            className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+              activeTab === "join"
+                ? "bg-paper text-ink shadow-2xs ring-1 ring-line"
+                : "text-ink-soft hover:text-ink"
+            } disabled:opacity-60`}
+          >
+            コードで参加
           </button>
         </div>
 
@@ -245,9 +232,9 @@ function CreateRoomDialogBody({
             <div className="space-y-1">
               <label
                 htmlFor="join-room-code"
-                className="block text-xs font-bold text-[#6E6256]"
+                className="block text-xs font-bold text-ink-soft"
               >
-                ルームコード（4〜12桁）
+                招待コード（4〜12桁）
               </label>
               <input
                 id="join-room-code"
@@ -264,7 +251,7 @@ function CreateRoomDialogBody({
                   if (joinError) setJoinError(null);
                 }}
                 placeholder="例: AB3K7Q"
-                className="w-full rounded-xl bg-[#FAF6F0] px-3.5 py-2.5 text-sm font-bold tracking-widest text-[#3D352E] uppercase placeholder:font-medium placeholder:tracking-normal placeholder:text-[#A89A8B] focus:outline-none focus:ring-2 focus:ring-[#6A8EAE]/60"
+                className="w-full rounded-xl border border-line bg-paper-warm/60 px-3.5 py-2.5 text-sm font-bold tracking-widest text-ink uppercase placeholder:font-medium placeholder:tracking-normal placeholder:text-ink-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
               />
             </div>
 
@@ -287,16 +274,16 @@ function CreateRoomDialogBody({
                 type="button"
                 onClick={onClose}
                 disabled={isJoining}
-                className="rounded-full bg-[#FAF6F0] px-4 py-2 text-xs font-bold text-[#6E6256] transition hover:bg-[#EFE7DA] disabled:opacity-50"
+                className="rounded-xl border border-line bg-paper px-4 py-2 text-xs font-bold text-ink-soft transition hover:border-line-strong hover:bg-paper-warm hover:text-ink disabled:opacity-50"
               >
                 キャンセル
               </button>
               <button
                 type="submit"
                 disabled={isJoining}
-                className="rounded-full bg-[#6A8EAE] px-5 py-2 text-xs font-bold text-white transition hover:bg-[#5B7E9E] active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
+                className="rounded-xl bg-accent px-5 py-2 text-xs font-bold text-white transition hover:bg-accent-strong active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {isJoining ? "ルームを確認中..." : "参加する"}
+                {isJoining ? "本をさがしています..." : "参加する"}
               </button>
             </div>
           </form>
@@ -305,9 +292,9 @@ function CreateRoomDialogBody({
             <div className="space-y-1">
               <label
                 htmlFor="new-room-name"
-                className="block text-xs font-bold text-[#6E6256]"
+                className="block text-xs font-bold text-ink-soft"
               >
-                本のタイトル（ルーム名・必須）
+                本のタイトル（必須）
               </label>
               <input
                 id="new-room-name"
@@ -320,14 +307,14 @@ function CreateRoomDialogBody({
                   if (createError) setCreateError(null);
                 }}
                 placeholder="例: 放課後らくがき絵本"
-                className="w-full rounded-xl bg-[#FAF6F0] px-3.5 py-2.5 text-sm font-medium text-[#3D352E] placeholder:text-[#A89A8B] focus:outline-none focus:ring-2 focus:ring-[#D97757]/50"
+                className="w-full rounded-xl border border-line bg-paper-warm/60 px-3.5 py-2.5 text-sm font-medium text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
               />
             </div>
 
             <div className="space-y-1">
               <label
                 htmlFor="new-room-description"
-                className="block text-xs font-bold text-[#6E6256]"
+                className="block text-xs font-bold text-ink-soft"
               >
                 ひとことメモ（任意）
               </label>
@@ -338,20 +325,20 @@ function CreateRoomDialogBody({
                 value={roomDescription}
                 onChange={(e) => setRoomDescription(e.target.value)}
                 placeholder="例: 20秒で今の気分を描きあおう"
-              className="w-full rounded-xl bg-[#FAF6F0] px-3.5 py-2.5 text-sm font-medium text-[#3D352E] placeholder:text-[#A89A8B] focus:outline-none focus:ring-2 focus:ring-[#D97757]/50"
-            />
-          </div>
+                className="w-full rounded-xl border border-line bg-paper-warm/60 px-3.5 py-2.5 text-sm font-medium text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
+              />
+            </div>
 
-          <div className="space-y-2 rounded-xl bg-[#FAF6F0]/85 p-3">
+          <div className="space-y-2 rounded-xl border border-line bg-paper-warm/60 p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-[#6E6256]">
+              <span className="text-xs font-bold text-ink-soft">
                 本の表紙（任意）
               </span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#7A6D60]">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink-soft">
                 <span
                   aria-hidden="true"
-                  style={{ backgroundColor: coverColor ?? "#FFFDF8" }}
-                  className="inline-block h-4 w-3 rounded-r-[3px] rounded-l-[1.5px] border border-[#CDBCA5] shadow-2xs"
+                  style={{ backgroundColor: coverColor }}
+                  className="inline-block h-4 w-3 rounded-r-[3px] rounded-l-[1.5px] border border-line-strong shadow-2xs"
                 />
                 {BOOK_COVER_STYLE_OPTIONS.find((s) => s.id === coverStyle)?.label}
               </span>
@@ -360,9 +347,7 @@ function CreateRoomDialogBody({
             <div className="flex flex-wrap items-center gap-1.5">
               {BOOK_COVER_COLOR_PRESETS.map((preset) => {
                 const isSelected =
-                  preset.hex === null
-                    ? coverColor === null
-                    : coverColor?.toUpperCase() === preset.hex.toUpperCase();
+                  coverColor.toUpperCase() === preset.hex.toUpperCase();
                 return (
                   <button
                     key={preset.id}
@@ -375,8 +360,8 @@ function CreateRoomDialogBody({
                     style={{ backgroundColor: preset.swatchHex }}
                     className={`h-7 w-7 rounded-full border transition active:scale-95 disabled:opacity-50 ${
                       isSelected
-                        ? "border-[#D97757] ring-2 ring-[#D97757] ring-offset-1 ring-offset-[#FAF6F0]"
-                        : "border-[#D8CBB8] hover:scale-105"
+                        ? "border-accent ring-2 ring-accent ring-offset-1 ring-offset-paper-warm"
+                        : "border-line-strong hover:scale-105"
                     }`}
                   />
                 );
@@ -395,8 +380,8 @@ function CreateRoomDialogBody({
                     aria-pressed={isSelected}
                     className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition active:scale-95 disabled:opacity-50 ${
                       isSelected
-                        ? "border-[#D97757] bg-[#FDF2EC] text-[#3D352E]"
-                        : "border-[#E6DDD0] bg-[#FFFDF9] text-[#6E6256] hover:bg-[#F3EBE0]"
+                        ? "border-accent bg-accent-soft text-ink"
+                        : "border-line bg-paper text-ink-soft hover:bg-paper-deep/60"
                     }`}
                   >
                     {option.label}
@@ -406,7 +391,7 @@ function CreateRoomDialogBody({
             </div>
           </div>
 
-          <p className="rounded-xl bg-[#FAF6F0] px-3 py-2 text-[11px] leading-relaxed text-[#6E6256]">
+          <p className="rounded-xl bg-paper-warm/70 px-3 py-2 text-[11px] leading-relaxed text-ink-soft">
               描いたページは消えずにずっとこの本にたまっていきます。
             </p>
 
@@ -429,14 +414,14 @@ function CreateRoomDialogBody({
                 type="button"
                 onClick={onClose}
                 disabled={isCreating}
-                className="rounded-full bg-[#FAF6F0] px-4 py-2 text-xs font-bold text-[#6E6256] transition hover:bg-[#EFE7DA] disabled:opacity-50"
+                className="rounded-xl border border-line bg-paper px-4 py-2 text-xs font-bold text-ink-soft transition hover:border-line-strong hover:bg-paper-warm hover:text-ink disabled:opacity-50"
               >
                 キャンセル
               </button>
               <button
                 type="submit"
                 disabled={isCreating}
-                className="rounded-full bg-[#D97757] px-5 py-2 text-xs font-bold text-white transition hover:bg-[#C96747] active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
+                className="rounded-xl bg-accent px-5 py-2 text-xs font-bold text-white transition hover:bg-accent-strong active:scale-95 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isCreating ? "本を作成中..." : "つくってひらく"}
               </button>

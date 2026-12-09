@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { connection, NextRequest, NextResponse } from "next/server";
+import { pickRandomBookCoverColor } from "@/constants/bookCover";
 import { DEFAULT_ROOM_TTL_HOURS } from "@/constants/rooms";
 import {
   ensureSchema,
@@ -153,6 +154,11 @@ export async function POST(request: NextRequest) {
         ? JSON.stringify(coverCheck.value.strokes)
         : null;
     hasInitialCover = coverCheck.value.hasAnyField;
+  }
+
+  if (coverColor === null) {
+    coverColor = pickRandomBookCoverColor();
+    hasInitialCover = true;
   }
 
   try {

@@ -10,6 +10,7 @@ import {
 import { DrawingCanvas } from "@/components/DrawingCanvas";
 import { MemberTileCanvas } from "@/components/MemberTileCanvas";
 import { PageComposeStage } from "@/components/PageComposeStage";
+import { resolveRoomCoverColor } from "@/constants/bookCover";
 import { PageReactionBar } from "@/components/PageReactionBar";
 import { ResultPanel } from "@/components/ResultPanel";
 import { ShareModal, type ShareTarget } from "@/components/ShareModal";
@@ -824,7 +825,12 @@ export function BookPageView({
             >
               <span
                 aria-hidden="true"
-                style={{ backgroundColor: roomCover?.color ?? "#FFFDF8" }}
+                style={{
+                  backgroundColor: resolveRoomCoverColor(
+                    roomCover?.color,
+                    roomCode ?? roomName,
+                  ),
+                }}
                 className="relative flex h-5 w-4 overflow-hidden rounded-r-[3px] rounded-l-[1.5px] border border-[#C5B49D] shadow-[1px_1px_0_rgba(122,102,80,0.25)]"
               >
                 <span className="h-full w-1 shrink-0 bg-black/15" />
