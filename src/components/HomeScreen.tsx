@@ -158,7 +158,7 @@ export function HomeScreen() {
                 フリーキャンバス
               </div>
               <p className="truncate text-[11px] text-ink-soft sm:text-xs">
-                保存せずに、白紙のページに20秒ですぐ描けます
+                保存せずに、白紙のページに8秒ですぐ描けます
               </p>
             </div>
           </div>

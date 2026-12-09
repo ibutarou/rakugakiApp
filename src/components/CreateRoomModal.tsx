@@ -324,7 +324,7 @@ function CreateRoomDialogBody({
                 maxLength={100}
                 value={roomDescription}
                 onChange={(e) => setRoomDescription(e.target.value)}
-                placeholder="例: 20秒で今の気分を描きあおう"
+                placeholder="例: 8秒で今の気分を描きあおう"
                 className="w-full rounded-xl border border-line bg-paper-warm/60 px-3.5 py-2.5 text-sm font-medium text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
               />
             </div>

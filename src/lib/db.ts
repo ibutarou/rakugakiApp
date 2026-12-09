@@ -136,7 +136,7 @@ export async function ensureSchema(): Promise<void> {
           prompt_text VARCHAR(100) NOT NULL,
           strokes JSONB NOT NULL,
           stroke_count INTEGER NOT NULL DEFAULT 0,
-          duration_sec INTEGER NOT NULL DEFAULT 20,
+          duration_sec INTEGER NOT NULL DEFAULT 8,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           expires_at TIMESTAMPTZ NOT NULL
         )
@@ -650,7 +650,7 @@ export function mapDrawingPageRow(
     strokes,
     parts,
     strokeCount: Number(row.stroke_count) || strokes.length,
-    durationSec: Number(row.duration_sec) || 20,
+    durationSec: Number(row.duration_sec) || 8,
     createdAt: toIsoString(row.created_at),
     expiresAt: toIsoString(row.expires_at),
     reactions,

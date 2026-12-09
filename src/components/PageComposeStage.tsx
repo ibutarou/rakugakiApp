@@ -78,7 +78,7 @@ function releasePointerCaptureSafe(
 }
 
 /**
- * 最大5枚の20秒パーツをページ台紙上で自由に移動・拡大縮小・回転・削除できるステージUI。
+ * 最大5枚の8秒パーツをページ台紙上で自由に移動・拡大縮小・回転・削除できるステージUI。
  */
 export function PageComposeStage({
   parts,

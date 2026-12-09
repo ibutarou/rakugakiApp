@@ -329,7 +329,7 @@ export function drawShareFrame(
   const footerY = footerTop + (height - footerTop) / 2;
   const fontSize = Math.max(14, Math.round(width * 0.025));
   const cleanAuthor = meta.authorName?.trim();
-  const leftLabel = cleanAuthor ? `by ${cleanAuthor}` : "20秒のらくがき";
+  const leftLabel = cleanAuthor ? `by ${cleanAuthor}` : "8秒のらくがき";
   const rightLabel = meta.roomName?.trim() || "らくがきタイマー";
 
   ctx.save();

@@ -76,8 +76,8 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
         ? `${target.roomName} | らくがきタイマー`
         : "らくがきタイマー",
       text: target.authorName?.trim()
-        ? `${target.authorName.trim()}さんの20秒らくがき`
-        : "20秒のらくがきを描いたよ！",
+        ? `${target.authorName.trim()}さんの8秒らくがき`
+        : "8秒のらくがきを描いたよ！",
     }),
     [target.authorName, target.roomName],
   );
