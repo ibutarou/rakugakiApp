@@ -1,20 +1,38 @@
 "use client";
 
-import { RoomCard } from "@/components/RoomCard";
+import { useEffect, useRef, useState } from "react";
+import {
+  RoomCard,
+  type RoomContextMenuTrigger,
+} from "@/components/RoomCard";
 import type { RoomsErrorState } from "@/hooks/useRooms";
+import {
+  hasUnreadRoomPages,
+  type RoomReadRecord,
+} from "@/lib/roomReadNavigation";
 import type { RoomSummary } from "@/types/room";
 
 interface BookshelfSectionProps {
   rooms: RoomSummary[];
-  recentRoomCodes: ReadonlySet<string>;
-  referenceNowMs?: number;
+  readStateMap?: Readonly<Record<string, RoomReadRecord>>;
   isLoading: boolean;
   error: RoomsErrorState | null;
   onReload: () => void;
   onOpenCreate: () => void;
   onOpenJoin: () => void;
+  onRequestEditRoom?: (room: RoomSummary) => void;
   onRequestLeaveRoom?: (room: RoomSummary) => void;
 }
+
+interface ActiveContextMenu {
+  roomId: string;
+  left: number;
+  top: number;
+}
+
+const CONTEXT_MENU_WIDTH = 176;
+const CONTEXT_MENU_HEIGHT = 124;
+const CONTEXT_MENU_MARGIN = 12;
 
 function ShelfPlank() {
   return (
@@ -31,15 +49,98 @@ function ShelfPlank() {
  */
 export function BookshelfSection({
   rooms,
-  recentRoomCodes,
-  referenceNowMs,
+  readStateMap,
   isLoading,
   error,
   onReload,
   onOpenCreate,
   onOpenJoin,
+  onRequestEditRoom,
   onRequestLeaveRoom,
 }: BookshelfSectionProps) {
+  const [contextMenu, setContextMenu] = useState<ActiveContextMenu | null>(
+    null,
+  );
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const activeMenuRoom = contextMenu
+    ? (rooms.find((room) => room.id === contextMenu.roomId) ?? null)
+    : null;
+  const hasContextActions = Boolean(onRequestEditRoom || onRequestLeaveRoom);
+
+  useEffect(() => {
+    if (!activeMenuRoom) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (menuRef.current && target && menuRef.current.contains(target)) {
+        return;
+      }
+      setContextMenu(null);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setContextMenu(null);
+      }
+    };
+
+    const handleDismiss = () => {
+      setContextMenu(null);
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("scroll", handleDismiss, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener("resize", handleDismiss);
+
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("scroll", handleDismiss, true);
+      window.removeEventListener("resize", handleDismiss);
+    };
+  }, [activeMenuRoom]);
+
+  const handleOpenContextMenu = (
+    room: RoomSummary,
+    trigger: RoomContextMenuTrigger,
+  ) => {
+    if (!hasContextActions) return;
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rawLeft = trigger.viaTouch
+      ? trigger.x - CONTEXT_MENU_WIDTH / 2
+      : trigger.x;
+    const left = Math.min(
+      Math.max(CONTEXT_MENU_MARGIN, rawLeft),
+      Math.max(CONTEXT_MENU_MARGIN, vw - CONTEXT_MENU_WIDTH - CONTEXT_MENU_MARGIN),
+    );
+    const top = trigger.viaTouch
+      ? trigger.y - CONTEXT_MENU_HEIGHT - 16 >= CONTEXT_MENU_MARGIN
+        ? trigger.y - CONTEXT_MENU_HEIGHT - 16
+        : Math.min(
+            trigger.y + 16,
+            Math.max(
+              CONTEXT_MENU_MARGIN,
+              vh - CONTEXT_MENU_HEIGHT - CONTEXT_MENU_MARGIN,
+            ),
+          )
+      : trigger.y + CONTEXT_MENU_HEIGHT + CONTEXT_MENU_MARGIN <= vh
+        ? trigger.y
+        : Math.max(CONTEXT_MENU_MARGIN, trigger.y - CONTEXT_MENU_HEIGHT);
+
+    setContextMenu({
+      roomId: room.id,
+      left,
+      top,
+    });
+  };
+
   const totalSlots = rooms.length + 1;
   const mobilePadCount = (2 - (totalSlots % 2)) % 2;
   const desktopPadCount = (3 - (totalSlots % 3)) % 3;
@@ -99,7 +200,7 @@ export function BookshelfSection({
                 aria-hidden="true"
               >
                 <div className="px-2.5 pt-4 pb-0 sm:px-3.5 sm:pt-5">
-                  <div className="min-h-[11.75rem] w-full animate-pulse rounded-r-xl rounded-l-[5px] border border-[#DFD2BE] bg-[#FAF4EA]/85 sm:min-h-[12.5rem]" />
+                  <div className="aspect-[3/4] w-full animate-pulse rounded-r-[11px] rounded-l-[4px] border border-[#DFD2BE] bg-[#FAF4EA]/85" />
                 </div>
                 <ShelfPlank />
               </div>
@@ -200,9 +301,14 @@ export function BookshelfSection({
                 <div className="px-2.5 pt-4 pb-0 sm:px-3.5 sm:pt-5">
                   <RoomCard
                     room={room}
-                    isRecent={recentRoomCodes.has(room.code)}
-                    referenceNowMs={referenceNowMs}
-                    onRequestLeave={onRequestLeaveRoom}
+                    hasUnread={hasUnreadRoomPages(
+                      room,
+                      readStateMap?.[room.code],
+                    )}
+                    isMenuOpen={activeMenuRoom?.id === room.id}
+                    onOpenContextMenu={
+                      hasContextActions ? handleOpenContextMenu : undefined
+                    }
                   />
                 </div>
                 <ShelfPlank />
@@ -215,7 +321,7 @@ export function BookshelfSection({
                 <button
                   type="button"
                   onClick={onOpenCreate}
-                  className="group flex min-h-[11.75rem] w-full flex-col items-center justify-center gap-2 rounded-r-xl rounded-l-[5px] border-2 border-dashed border-[#CDBCA5] bg-[#FAF4EA]/65 p-3 text-center transition hover:-translate-y-1 hover:border-[#D97757]/70 hover:bg-[#FFFDF9] active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97757] sm:min-h-[12.5rem]"
+                  className="group flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-r-[11px] rounded-l-[4px] border-2 border-dashed border-[#CDBCA5] bg-[#FAF4EA]/65 p-3 text-center transition hover:-translate-y-1 hover:border-[#D97757]/70 hover:bg-[#FFFDF9] active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97757]"
                 >
                   <span
                     aria-hidden="true"
@@ -269,6 +375,85 @@ export function BookshelfSection({
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {!isLoading && !error && rooms.length > 0 && hasContextActions && (
+        <p className="mt-1.5 text-right text-[11px] text-[#8A7B6D]">
+          本の長押し・右クリックで編集／退室
+        </p>
+      )}
+
+      {contextMenu && activeMenuRoom && (
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label={`${activeMenuRoom.cover?.title?.trim() || activeMenuRoom.name}の操作`}
+          style={{ left: contextMenu.left, top: contextMenu.top }}
+          className="fixed z-50 w-44 overflow-hidden rounded-2xl border border-[#E6DDD0] bg-[#FFFDF9]/95 p-1.5 shadow-lg backdrop-blur-xs"
+        >
+          <p className="truncate border-b border-[#EFE7DA] px-2.5 py-1.5 text-[11px] font-bold text-[#7A6D60]">
+            {activeMenuRoom.cover?.title?.trim() || activeMenuRoom.name}
+          </p>
+
+          <div className="mt-1 space-y-0.5">
+            {onRequestEditRoom && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = activeMenuRoom;
+                  setContextMenu(null);
+                  onRequestEditRoom(target);
+                }}
+                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-bold text-[#3D352E] transition hover:bg-[#EFE7DA]/75 active:scale-[0.98]"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-3.5 w-3.5 shrink-0 text-[#6E6256]"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+                <span>編集</span>
+              </button>
+            )}
+
+            {onRequestLeaveRoom && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = activeMenuRoom;
+                  setContextMenu(null);
+                  onRequestLeaveRoom(target);
+                }}
+                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-bold text-[#A54428] transition hover:bg-[#F6E5DD]/85 active:scale-[0.98]"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-3.5 w-3.5 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                  <polyline points="16 17 21 12 16 7" />
+                  <line x1="21" x2="9" y1="12" y2="12" />
+                </svg>
+                <span>退室</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
     </section>

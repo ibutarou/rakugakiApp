@@ -7,9 +7,29 @@ CREATE TABLE IF NOT EXISTS rooms (
   name VARCHAR(40) NOT NULL,
   description VARCHAR(100) NOT NULL DEFAULT '',
   ttl_hours INTEGER NOT NULL DEFAULT 24 CHECK (ttl_hours BETWEEN 1 AND 168),
+  cover_color VARCHAR(32),
+  cover_title VARCHAR(40),
+  cover_style VARCHAR(24),
+  cover_strokes JSONB,
+  cover_updated_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE rooms
+  ADD COLUMN IF NOT EXISTS cover_color VARCHAR(32);
+
+ALTER TABLE rooms
+  ADD COLUMN IF NOT EXISTS cover_title VARCHAR(40);
+
+ALTER TABLE rooms
+  ADD COLUMN IF NOT EXISTS cover_style VARCHAR(24);
+
+ALTER TABLE rooms
+  ADD COLUMN IF NOT EXISTS cover_strokes JSONB;
+
+ALTER TABLE rooms
+  ADD COLUMN IF NOT EXISTS cover_updated_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS drawing_pages (
   id TEXT PRIMARY KEY,

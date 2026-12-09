@@ -64,3 +64,27 @@ export function resolveInitialPageIndex(
 
   return pages.length - 1;
 }
+
+/**
+ * 本棚表示用に、ルームへ未読ページがあるかどうかを軽量に判定する。
+ * ページが0件なら false、既読履歴が未保存なら true、保存済みなら最新投稿時刻と lastReadAt を比較する。
+ */
+export function hasUnreadRoomPages(
+  room: { activePageCount: number; latestPageAt?: string | null },
+  readRecord: RoomReadRecord | null | undefined,
+): boolean {
+  if (room.activePageCount <= 0) return false;
+  if (!readRecord) return true;
+
+  if (room.latestPageAt) {
+    const latestMs = Date.parse(room.latestPageAt);
+    const lastReadMs = readRecord.lastReadAt
+      ? Date.parse(readRecord.lastReadAt)
+      : Number.NaN;
+    if (Number.isFinite(latestMs)) {
+      return !Number.isFinite(lastReadMs) || latestMs > lastReadMs;
+    }
+  }
+
+  return readRecord.readPageIds.length < room.activePageCount;
+}

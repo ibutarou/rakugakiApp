@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { BookshelfSection } from "@/components/BookshelfSection";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { CoverSettingsModal } from "@/components/CoverSettingsModal";
 import { CreateRoomModal, type RoomModalTab } from "@/components/CreateRoomModal";
 import { ProfileEditModal } from "@/components/ProfileEditModal";
 import {
@@ -18,8 +19,8 @@ import {
   rememberLastPostRoomCodes,
   setStoredNickname,
   unleaveRoomLocally,
-  useLastPostRoomCodes,
   useLeftRoomCodes,
+  useRoomReadStateMap,
   useStoredNickname,
 } from "@/lib/clientStorage";
 import type { RoomSummary } from "@/types/room";
@@ -30,14 +31,23 @@ import type { RoomSummary } from "@/types/room";
  */
 export function HomeScreen() {
   const router = useRouter();
-  const { rooms, serverTime, isLoading, error, reload, createNewRoom } =
-    useRooms();
+  const {
+    rooms,
+    isLoading,
+    error,
+    reload,
+    createNewRoom,
+    updateRoomSummary,
+  } = useRooms();
   const storedNickname = useStoredNickname();
-  const lastPostRoomCodes = useLastPostRoomCodes();
   const leftRoomCodes = useLeftRoomCodes();
+  const readStateMap = useRoomReadStateMap();
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [roomModalTab, setRoomModalTab] = useState<RoomModalTab | null>(null);
+  const [editTargetRoom, setEditTargetRoom] = useState<RoomSummary | null>(
+    null,
+  );
   const [leaveTargetRoom, setLeaveTargetRoom] = useState<RoomSummary | null>(
     null,
   );
@@ -56,15 +66,6 @@ export function HomeScreen() {
     () => rooms.filter((room) => !leftRoomCodeSet.has(room.code)),
     [leftRoomCodeSet, rooms],
   );
-  const recentRoomCodes = useMemo(
-    () => new Set(lastPostRoomCodes),
-    [lastPostRoomCodes],
-  );
-  const referenceNowMs = useMemo(() => {
-    if (!serverTime) return undefined;
-    const ms = Date.parse(serverTime);
-    return Number.isFinite(ms) ? ms : undefined;
-  }, [serverTime]);
 
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col overflow-x-clip px-4 py-3 pb-8 sm:px-6 sm:py-5">
@@ -255,13 +256,15 @@ export function HomeScreen() {
 
       <BookshelfSection
         rooms={visibleRooms}
-        recentRoomCodes={recentRoomCodes}
-        referenceNowMs={referenceNowMs}
+        readStateMap={readStateMap}
         isLoading={isLoading}
         error={error}
         onReload={() => void reload()}
         onOpenCreate={() => setRoomModalTab("create")}
         onOpenJoin={() => setRoomModalTab("join")}
+        onRequestEditRoom={(room) => {
+          setEditTargetRoom(room);
+        }}
         onRequestLeaveRoom={(room) => {
           setLeaveError(null);
           setLeaveTargetRoom(room);
@@ -298,6 +301,23 @@ export function HomeScreen() {
           }
           setRoomModalTab(null);
           router.push(`/room/${encodeURIComponent(joined.code)}`);
+        }}
+      />
+
+      <CoverSettingsModal
+        key={editTargetRoom?.code ?? "none"}
+        isOpen={editTargetRoom !== null}
+        roomName={editTargetRoom?.name ?? ""}
+        roomCode={editTargetRoom?.code ?? ""}
+        pageCount={editTargetRoom?.activePageCount ?? 0}
+        currentCover={editTargetRoom?.cover}
+        onClose={() => setEditTargetRoom(null)}
+        onSaved={(updatedRoom) => {
+          updateRoomSummary(updatedRoom);
+          setEditTargetRoom(null);
+          const title =
+            updatedRoom.cover?.title?.trim() || updatedRoom.name;
+          setLeaveNotice(`「${title}」の表紙を更新しました。`);
         }}
       />
 

@@ -45,6 +45,7 @@ function SharedRoomScreen({
     removePage,
     appendReaction,
     removeReaction,
+    updateRoomSummary,
   } = useRoomDetail(roomCode, { initialPageId });
 
   const isLeavingRef = useRef(false);
@@ -156,6 +157,7 @@ function SharedRoomScreen({
         name: room.name,
         description: room.description,
         ttlHours: room.ttlHours,
+        cover: room.cover,
         isFreeCanvas: false,
       }}
       pages={pages}
@@ -172,6 +174,7 @@ function SharedRoomScreen({
       onLeaveRoom={handleLeaveRoom}
       onReactionCreated={appendReaction}
       onReactionDeleted={removeReaction}
+      onRoomUpdated={updateRoomSummary}
     />
   );
 }

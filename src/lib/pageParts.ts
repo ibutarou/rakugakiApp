@@ -10,13 +10,13 @@ import type {
   Stroke,
 } from "@/types/drawing";
 
-export const CANONICAL_STAGE_WIDTH = 4;
-export const CANONICAL_STAGE_HEIGHT = 3;
+export const CANONICAL_STAGE_WIDTH = 3;
+export const CANONICAL_STAGE_HEIGHT = 4;
 export const MIN_PART_PLAYBACK_MS = 250;
 export const INK_CENTER_MARGIN = 0.06;
 
-const MIN_LOCAL_BOX_WIDTH = 0.14;
-const MIN_LOCAL_BOX_HEIGHT = 0.18;
+const MIN_LOCAL_BOX_WIDTH = 0.18;
+const MIN_LOCAL_BOX_HEIGHT = 0.14;
 const SNAP_THRESHOLD_RAD = (4 * Math.PI) / 180;
 const SNAP_ANGLES = [
   -Math.PI,
@@ -166,8 +166,11 @@ export function getPartLocalBounds(strokes: Stroke[]): PartLocalBounds {
   let maxY = Number.NEGATIVE_INFINITY;
 
   for (const stroke of strokes) {
-    const padX = Math.max(stroke.sizeRatio / 2, 0.03);
-    const padY = Math.max((stroke.sizeRatio * 4) / 6, 0.04);
+    const padX = Math.max(stroke.sizeRatio / 2, 0.04);
+    const padY = Math.max(
+      (stroke.sizeRatio * CANONICAL_STAGE_WIDTH) / (CANONICAL_STAGE_HEIGHT * 2),
+      0.03,
+    );
 
     for (const pt of stroke.points) {
       if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;

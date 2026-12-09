@@ -2,6 +2,13 @@ import crypto from "node:crypto";
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import { NextResponse } from "next/server";
 import {
+  COVER_MAX_STROKES,
+  COVER_MAX_TOTAL_POINTS,
+  isBookCoverStyle,
+  isValidCoverHexColor,
+  type BookCoverStyle,
+} from "@/constants/bookCover";
+import {
   DEFAULT_PART_TRANSFORM,
   MAX_PAGE_PARTS,
   MAX_PART_SCALE,
@@ -9,6 +16,7 @@ import {
 } from "@/constants/drawing";
 import { isReactionKind } from "@/constants/reactions";
 import { flattenPagePartStrokes, normalizeRotation } from "@/lib/pageParts";
+import { validateAndSanitizeStrokes } from "@/lib/strokeValidation";
 import type {
   PageDrawingPart,
   PagePartTransform,
@@ -19,6 +27,7 @@ import type {
   ApiErrorCode,
   ApiErrorPayload,
   DrawingPageRecord,
+  RoomCover,
   RoomSummary,
 } from "@/types/room";
 
@@ -84,9 +93,39 @@ export async function ensureSchema(): Promise<void> {
           name VARCHAR(40) NOT NULL,
           description VARCHAR(100) NOT NULL DEFAULT '',
           ttl_hours INTEGER NOT NULL DEFAULT 24 CHECK (ttl_hours BETWEEN 1 AND 168),
+          cover_color VARCHAR(32),
+          cover_title VARCHAR(40),
+          cover_style VARCHAR(24),
+          cover_strokes JSONB,
+          cover_updated_at TIMESTAMPTZ,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
+      `;
+
+      await sql`
+        ALTER TABLE rooms
+          ADD COLUMN IF NOT EXISTS cover_color VARCHAR(32)
+      `;
+
+      await sql`
+        ALTER TABLE rooms
+          ADD COLUMN IF NOT EXISTS cover_title VARCHAR(40)
+      `;
+
+      await sql`
+        ALTER TABLE rooms
+          ADD COLUMN IF NOT EXISTS cover_style VARCHAR(24)
+      `;
+
+      await sql`
+        ALTER TABLE rooms
+          ADD COLUMN IF NOT EXISTS cover_strokes JSONB
+      `;
+
+      await sql`
+        ALTER TABLE rooms
+          ADD COLUMN IF NOT EXISTS cover_updated_at TIMESTAMPTZ
       `;
 
       await sql`
@@ -174,6 +213,220 @@ export function generateRoomCode(): string {
     code = next;
   }
   return code;
+}
+
+function isValidCoverStroke(raw: unknown): raw is Stroke {
+  if (typeof raw !== "object" || raw === null) return false;
+  const candidate = raw as Record<string, unknown>;
+  if (typeof candidate.color !== "string" || candidate.color.trim().length === 0) {
+    return false;
+  }
+  if (
+    typeof candidate.sizeRatio !== "number" ||
+    !Number.isFinite(candidate.sizeRatio) ||
+    candidate.sizeRatio <= 0
+  ) {
+    return false;
+  }
+  if (!Array.isArray(candidate.points) || candidate.points.length === 0) {
+    return false;
+  }
+  return candidate.points.every((pt) => {
+    if (typeof pt !== "object" || pt === null) return false;
+    const p = pt as Record<string, unknown>;
+    return (
+      typeof p.x === "number" &&
+      Number.isFinite(p.x) &&
+      typeof p.y === "number" &&
+      Number.isFinite(p.y) &&
+      typeof p.t === "number" &&
+      Number.isFinite(p.t)
+    );
+  });
+}
+
+/**
+ * rooms.cover_strokes（JSONB）を安全に Stroke[] へ変換する。
+ * NULL・旧形式・部分破損データが含まれていても例外を出さずにフォールバックする。
+ */
+export function parseCoverStrokesColumn(raw: unknown): Stroke[] {
+  if (raw === null || raw === undefined) return [];
+
+  let parsed: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+
+  let candidates: unknown[] = [];
+  if (Array.isArray(parsed)) {
+    candidates = parsed;
+  } else if (typeof parsed === "object" && parsed !== null) {
+    const obj = parsed as Record<string, unknown>;
+    if (Array.isArray(obj.strokes)) {
+      candidates = obj.strokes;
+    } else if (obj.version === 2 && Array.isArray(obj.parts)) {
+      candidates = parsePageDrawingData(obj).strokes;
+    }
+  }
+
+  const validStrokes: Stroke[] = [];
+  for (let i = 0; i < candidates.length; i += 1) {
+    const item = candidates[i];
+    if (!isValidCoverStroke(item)) continue;
+    const rawId =
+      typeof item.id === "string" && item.id.trim().length > 0
+        ? item.id.trim()
+        : `cover-stroke-${i + 1}`;
+    validStrokes.push({
+      ...item,
+      id: rawId,
+      color: item.color.trim(),
+    });
+  }
+  return validStrokes;
+}
+
+function sanitizeCoverColor(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  return trimmed.slice(0, 32);
+}
+
+function sanitizeCoverTitle(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  return trimmed.slice(0, 40);
+}
+
+function sanitizeCoverStyle(raw: unknown): BookCoverStyle | null {
+  return isBookCoverStyle(raw) ? raw : null;
+}
+
+export type RoomCoverInputValidationResult =
+  | {
+      ok: true;
+      value: {
+        color: string | null;
+        title: string | null;
+        style: BookCoverStyle | null;
+        strokes: Stroke[] | null;
+        hasStrokesField: boolean;
+        hasAnyField: boolean;
+      };
+    }
+  | { ok: false; message: string; tooLarge?: boolean };
+
+/**
+ * 表紙設定更新・作成時の入力値（color / title / style / strokes）を検証・正規化する。
+ */
+export function validateRoomCoverInput(
+  raw: unknown,
+): RoomCoverInputValidationResult {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return { ok: false, message: "表紙データの形式が不正です。" };
+  }
+
+  const input = raw as Record<string, unknown>;
+
+  let color: string | null = null;
+  if (input.color !== undefined && input.color !== null) {
+    if (typeof input.color !== "string") {
+      return { ok: false, message: "表紙カラーの形式が不正です。" };
+    }
+    const trimmed = input.color.trim();
+    if (trimmed.length > 0) {
+      if (!isValidCoverHexColor(trimmed)) {
+        return {
+          ok: false,
+          message: "表紙カラーは #RGB または #RRGGBB 形式で指定してください。",
+        };
+      }
+      color = trimmed.toUpperCase();
+    }
+  }
+
+  let title: string | null = null;
+  if (input.title !== undefined && input.title !== null) {
+    if (typeof input.title !== "string") {
+      return { ok: false, message: "表紙タイトルの形式が不正です。" };
+    }
+    const trimmed = input.title.trim();
+    if (trimmed.length > 40) {
+      return {
+        ok: false,
+        message: "表紙タイトルは40文字以内で入力してください。",
+      };
+    }
+    title = trimmed.length > 0 ? trimmed : null;
+  }
+
+  let style: BookCoverStyle | null = null;
+  if (input.style !== undefined && input.style !== null) {
+    if (typeof input.style !== "string") {
+      return { ok: false, message: "表紙テーマの形式が不正です。" };
+    }
+    const trimmed = input.style.trim();
+    if (trimmed.length > 0) {
+      if (!isBookCoverStyle(trimmed)) {
+        return {
+          ok: false,
+          message: "表紙テーマの指定が不正です。",
+        };
+      }
+      style = trimmed;
+    }
+  }
+
+  const hasStrokesField =
+    Object.prototype.hasOwnProperty.call(input, "strokes") &&
+    input.strokes !== undefined;
+  let strokes: Stroke[] | null = null;
+
+  if (hasStrokesField) {
+    if (
+      input.strokes === null ||
+      (Array.isArray(input.strokes) && input.strokes.length === 0)
+    ) {
+      strokes = [];
+    } else {
+      const checked = validateAndSanitizeStrokes(input.strokes, {
+        maxStrokes: COVER_MAX_STROKES,
+        maxTotalPoints: COVER_MAX_TOTAL_POINTS,
+        emptyMessage: "1本以上の線が描かれている絵を表紙に登録してください。",
+      });
+      if (!checked.ok) {
+        return {
+          ok: false,
+          message: checked.message,
+          tooLarge: checked.tooLarge,
+        };
+      }
+      strokes = checked.strokes;
+    }
+  }
+
+  const hasAnyField =
+    color !== null ||
+    title !== null ||
+    style !== null ||
+    (strokes !== null && strokes.length > 0);
+  return {
+    ok: true,
+    value: {
+      color,
+      title,
+      style,
+      strokes,
+      hasStrokesField,
+      hasAnyField,
+    },
+  };
 }
 
 /**
@@ -299,6 +552,11 @@ export interface RoomRow {
   name: string;
   description: string;
   ttl_hours: number;
+  cover_color?: string | null;
+  cover_title?: string | null;
+  cover_style?: string | null;
+  cover_strokes?: unknown;
+  cover_updated_at?: string | Date | null;
   active_page_count?: number;
   created_at: string | Date;
   updated_at?: string | Date;
@@ -327,6 +585,31 @@ export interface PageReactionRow {
 }
 
 export function mapRoomRow(row: RoomRow): RoomSummary {
+  const coverColor = sanitizeCoverColor(row.cover_color);
+  const coverTitle = sanitizeCoverTitle(row.cover_title);
+  const coverStyle = sanitizeCoverStyle(row.cover_style);
+  const coverStrokes = parseCoverStrokesColumn(row.cover_strokes);
+  const coverUpdatedAt = row.cover_updated_at
+    ? toIsoString(row.cover_updated_at)
+    : null;
+
+  const hasCover =
+    coverColor !== null ||
+    coverTitle !== null ||
+    coverStyle !== null ||
+    coverStrokes.length > 0 ||
+    coverUpdatedAt !== null;
+
+  const cover: RoomCover | null = hasCover
+    ? {
+        color: coverColor,
+        title: coverTitle,
+        style: coverStyle,
+        strokes: coverStrokes,
+        updatedAt: coverUpdatedAt,
+      }
+    : null;
+
   return {
     id: row.id,
     code: row.code,
@@ -339,6 +622,7 @@ export function mapRoomRow(row: RoomRow): RoomSummary {
       ? toIsoString(row.updated_at)
       : toIsoString(row.created_at),
     latestPageAt: row.latest_page_at ? toIsoString(row.latest_page_at) : null,
+    cover,
   };
 }
 

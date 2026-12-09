@@ -56,7 +56,11 @@ import type {
 } from "@/types/drawing";
 import type { BookPage } from "@/types/member";
 import type { PageReactionRecord } from "@/types/reaction";
-import type { CanvasRoomInfo, DrawingPageRecord } from "@/types/room";
+import type {
+  CanvasRoomInfo,
+  DrawingPageRecord,
+  RoomSummary,
+} from "@/types/room";
 
 interface RakugakiAppProps {
   room?: CanvasRoomInfo;
@@ -74,6 +78,7 @@ interface RakugakiAppProps {
   onLeaveRoom?: () => Promise<void>;
   onReactionCreated?: (pageId: string, reaction: PageReactionRecord) => void;
   onReactionDeleted?: (pageId: string, reactionId: string) => void;
+  onRoomUpdated?: (room: RoomSummary) => void;
 }
 
 type PageCursor = { kind: "artwork"; index: number } | { kind: "blank" };
@@ -98,6 +103,7 @@ export function RakugakiApp({
   onLeaveRoom,
   onReactionCreated,
   onReactionDeleted,
+  onRoomUpdated,
 }: RakugakiAppProps) {
   const isFreeCanvas = room?.isFreeCanvas ?? true;
 
@@ -553,6 +559,7 @@ export function RakugakiApp({
       <BookPageView
         roomName={room?.name ?? "らくがき絵本"}
         roomCode={room?.code}
+        roomCover={room?.cover}
         pages={bookPages}
         totalPageCount={effectiveTotalPageCount}
         hasMoreOlder={hasMoreOlder}
@@ -572,6 +579,14 @@ export function RakugakiApp({
         onSelectSlot={handleSelectSlot}
         onDeletePage={handleDeletePage}
         onLeaveRoom={onLeaveRoom}
+        onCoverUpdated={
+          onRoomUpdated
+            ? (updatedRoom) => {
+                onRoomUpdated(updatedRoom);
+                setNoticeMessage("本の表紙を更新しました。");
+              }
+            : undefined
+        }
         reactionControls={{
           presets: pageReactions.presets,
           myPageReactions: pageReactions.myPageReactions,
@@ -634,7 +649,7 @@ export function RakugakiApp({
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col overflow-x-clip px-4 py-2.5 sm:border-l sm:border-[#E6DDD0]/80 sm:px-7 sm:py-3">
+    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col overflow-x-clip px-4 py-2.5 sm:px-7 sm:py-3">
       <SessionHeader
         phase={session.phase}
         remainingMs={session.remainingMs}
@@ -686,7 +701,7 @@ export function RakugakiApp({
             </span>
           </div>
 
-          <div className="flex min-h-0 flex-1 items-center justify-center py-2 sm:py-2.5">
+          <div className="flex min-h-0 flex-1 items-center justify-center px-1.5 py-2 sm:py-2.5">
             <PageComposeStage
               parts={parts}
               selectedPartId={selectedPartId}
@@ -717,7 +732,7 @@ export function RakugakiApp({
         </>
       ) : (
         <>
-          <div className="flex min-h-0 flex-1 items-center justify-center py-2 sm:py-2.5">
+          <div className="flex min-h-0 flex-1 items-center justify-center px-1.5 py-2 sm:py-2.5">
             <DrawingCanvas
               phase={session.phase}
               strokes={session.strokes}

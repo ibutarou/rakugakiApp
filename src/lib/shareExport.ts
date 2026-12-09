@@ -64,10 +64,10 @@ interface VideoMimeCandidate {
   formatLabel: string;
 }
 
-const PNG_EXPORT_WIDTH = 1200;
-const PNG_EXPORT_HEIGHT = 900;
-const VIDEO_EXPORT_WIDTH = 960;
-const VIDEO_EXPORT_HEIGHT = 720;
+const PNG_EXPORT_WIDTH = 900;
+const PNG_EXPORT_HEIGHT = 1200;
+const VIDEO_EXPORT_WIDTH = 720;
+const VIDEO_EXPORT_HEIGHT = 960;
 const VIDEO_EXPORT_FPS = 30;
 const MIN_VIDEO_TIMELINE_MS = 600;
 const VIDEO_END_HOLD_MS = 900;
@@ -122,25 +122,27 @@ function createExportFileName(extension: "png" | "mp4" | "webm"): string {
   return `rakugaki-${yyyy}${mm}${dd}-${hh}${mi}${ss}.${extension}`;
 }
 
-function drawRoundedRectPath(
+function drawBookPagePath(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   width: number,
   height: number,
-  radius: number,
+  leftRadius: number,
+  rightRadius: number,
 ): void {
-  const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+  const rl = Math.max(0, Math.min(leftRadius, width / 2, height / 2));
+  const rr = Math.max(0, Math.min(rightRadius, width / 2, height / 2));
   ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + width - r, y);
-  ctx.quadraticCurveTo(x + width, y, x + width, y + r);
-  ctx.lineTo(x + width, y + height - r);
-  ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
-  ctx.lineTo(x + r, y + height);
-  ctx.quadraticCurveTo(x, y + height, x, y + height - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.moveTo(x + rl, y);
+  ctx.lineTo(x + width - rr, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + rr);
+  ctx.lineTo(x + width, y + height - rr);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - rr, y + height);
+  ctx.lineTo(x + rl, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - rl);
+  ctx.lineTo(x, y + rl);
+  ctx.quadraticCurveTo(x, y, x + rl, y);
   ctx.closePath();
 }
 
@@ -165,7 +167,7 @@ function truncateTextToWidth(
 }
 
 /**
- * シェア用PNG・軌跡動画の1フレームを紙面カード付き（4:3比率維持）で描画する。
+ * シェア用PNG・軌跡動画の1フレームを開いた本のページ（3:4比率維持）で描画する。
  */
 export function drawShareFrame(
   ctx: CanvasRenderingContext2D,
@@ -192,45 +194,140 @@ export function drawShareFrame(
     }
   }
 
-  // 4:3のアスペクト比を維持したアートワーク領域と余白カード
-  const artWidth = width * 0.8;
-  const artHeight = artWidth * (3 / 4);
-  const cardPad = width * 0.03;
-  const cardWidth = artWidth + cardPad * 2;
-  const cardHeight = artHeight + cardPad * 2;
-  const cardX = (width - cardWidth) / 2;
-  const cardY = height * 0.04;
-  const artX = cardX + cardPad;
-  const artY = cardY + cardPad;
-  const cardRadius = Math.max(12, width * 0.02);
+  // 3:4のアスペクト比を維持した開いた本のページ領域
+  const artWidth = width * 0.82;
+  const artHeight = artWidth * (4 / 3);
+  const cardX = (width - artWidth) / 2;
+  const cardY = height * 0.05;
+  const leftRadius = Math.max(4, width * 0.005);
+  const rightRadius = Math.max(14, width * 0.02);
 
+  // 下に重なるページの厚み（2層）
+  const stackOffset2 = Math.max(6, width * 0.01);
+  drawBookPagePath(
+    ctx,
+    cardX + stackOffset2,
+    cardY + stackOffset2 * 0.65,
+    artWidth,
+    artHeight,
+    leftRadius,
+    rightRadius,
+  );
+  ctx.fillStyle = "#F1E8DA";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(198, 182, 162, 0.45)";
+  ctx.lineWidth = Math.max(1, width * 0.0015);
+  ctx.stroke();
+
+  const stackOffset1 = Math.max(3, width * 0.005);
+  drawBookPagePath(
+    ctx,
+    cardX + stackOffset1,
+    cardY + stackOffset1 * 0.65,
+    artWidth,
+    artHeight,
+    leftRadius,
+    rightRadius,
+  );
+  ctx.fillStyle = "#F7F1E6";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(206, 191, 171, 0.6)";
+  ctx.lineWidth = Math.max(1, width * 0.0015);
+  ctx.stroke();
+
+  // 最前面ページ本体と柔らかな接地影
   ctx.save();
-  ctx.shadowColor = "rgba(61, 53, 46, 0.08)";
-  ctx.shadowBlur = Math.max(8, width * 0.016);
-  ctx.shadowOffsetY = Math.max(2, width * 0.004);
-  drawRoundedRectPath(ctx, cardX, cardY, cardWidth, cardHeight, cardRadius);
-  ctx.fillStyle = "#FFFDF9";
+  ctx.shadowColor = "rgba(61, 53, 46, 0.12)";
+  ctx.shadowBlur = Math.max(12, width * 0.022);
+  ctx.shadowOffsetY = Math.max(4, width * 0.006);
+  drawBookPagePath(
+    ctx,
+    cardX,
+    cardY,
+    artWidth,
+    artHeight,
+    leftRadius,
+    rightRadius,
+  );
+  ctx.fillStyle = "#FFFDF8";
   ctx.fill();
   ctx.restore();
 
-  drawRoundedRectPath(ctx, cardX, cardY, cardWidth, cardHeight, cardRadius);
-  ctx.strokeStyle = "#E6DDD0";
-  ctx.lineWidth = Math.max(1.5, width * 0.002);
+  // 左綴じ側の自然な陰影と折り筋ハイライト
+  ctx.save();
+  drawBookPagePath(
+    ctx,
+    cardX,
+    cardY,
+    artWidth,
+    artHeight,
+    leftRadius,
+    rightRadius,
+  );
+  ctx.clip();
+
+  const gutterGradient = ctx.createLinearGradient(
+    cardX,
+    cardY,
+    cardX + artWidth,
+    cardY,
+  );
+  gutterGradient.addColorStop(0, "rgba(112, 93, 72, 0.12)");
+  gutterGradient.addColorStop(0.03, "rgba(132, 111, 88, 0.06)");
+  gutterGradient.addColorStop(0.11, "rgba(255, 255, 255, 0)");
+  gutterGradient.addColorStop(0.16, "rgba(255, 255, 255, 0.22)");
+  gutterGradient.addColorStop(0.32, "rgba(255, 255, 255, 0)");
+  gutterGradient.addColorStop(0.95, "rgba(244, 236, 224, 0.14)");
+  gutterGradient.addColorStop(1, "rgba(186, 168, 145, 0.1)");
+  ctx.fillStyle = gutterGradient;
+  ctx.fillRect(cardX, cardY, artWidth, artHeight);
+
+  const creaseX = cardX + Math.max(8, artWidth * 0.014);
+  ctx.fillStyle = "rgba(128, 108, 86, 0.065)";
+  ctx.fillRect(creaseX, cardY, Math.max(1, width * 0.0015), artHeight);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
+  ctx.fillRect(
+    creaseX + Math.max(1, width * 0.0015),
+    cardY,
+    Math.max(1, width * 0.0015),
+    artHeight,
+  );
+  ctx.restore();
+
+  drawBookPagePath(
+    ctx,
+    cardX,
+    cardY,
+    artWidth,
+    artHeight,
+    leftRadius,
+    rightRadius,
+  );
+  ctx.strokeStyle = "rgba(206, 191, 171, 0.8)";
+  ctx.lineWidth = Math.max(1.2, width * 0.0018);
   ctx.stroke();
 
   // ストローク描画（複数パーツ配置または旧1枚データをそのまま使用）
   const effectiveParts = normalizePageParts(parts, strokes);
   ctx.save();
-  drawRoundedRectPath(ctx, cardX, cardY, cardWidth, cardHeight, cardRadius);
+  drawBookPagePath(
+    ctx,
+    cardX,
+    cardY,
+    artWidth,
+    artHeight,
+    leftRadius,
+    rightRadius,
+  );
   ctx.clip();
-  ctx.translate(artX, artY);
+  ctx.translate(cardX, cardY);
   drawPageParts(ctx, effectiveParts, artWidth, artHeight, maxTimeMs);
   ctx.restore();
 
   // 下部余白の控えめなキャプション
-  const footerTop = cardY + cardHeight;
+  const footerTop = cardY + artHeight;
   const footerY = footerTop + (height - footerTop) / 2;
-  const fontSize = Math.max(12, Math.round(width * 0.022));
+  const fontSize = Math.max(14, Math.round(width * 0.025));
   const cleanAuthor = meta.authorName?.trim();
   const leftLabel = cleanAuthor ? `by ${cleanAuthor}` : "20秒のらくがき";
   const rightLabel = meta.roomName?.trim() || "らくがきタイマー";
@@ -240,14 +337,14 @@ export function drawShareFrame(
   ctx.fillStyle = "#7A6D60";
   ctx.textBaseline = "middle";
 
-  const leftText = truncateTextToWidth(ctx, leftLabel, cardWidth * 0.48);
-  const rightText = truncateTextToWidth(ctx, rightLabel, cardWidth * 0.46);
+  const leftText = truncateTextToWidth(ctx, leftLabel, artWidth * 0.48);
+  const rightText = truncateTextToWidth(ctx, rightLabel, artWidth * 0.46);
 
   ctx.textAlign = "left";
   ctx.fillText(leftText, cardX + 4, footerY);
 
   ctx.textAlign = "right";
-  ctx.fillText(rightText, cardX + cardWidth - 4, footerY);
+  ctx.fillText(rightText, cardX + artWidth - 4, footerY);
   ctx.restore();
 }
 
@@ -450,7 +547,7 @@ export async function recordStrokeReplayVideo(
     throw new ShareExportError("ABORTED", "動画の作成をキャンセルしました。");
   }
 
-  const speed: PlaybackSpeed = options?.speed ?? 1;
+  const speed: PlaybackSpeed = options?.speed ?? 2;
   const meta = options?.meta ?? {};
   const activeTimelineMs = Math.max(
     MIN_VIDEO_TIMELINE_MS,

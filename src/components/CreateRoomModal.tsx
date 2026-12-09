@@ -1,6 +1,11 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import {
+  BOOK_COVER_COLOR_PRESETS,
+  BOOK_COVER_STYLE_OPTIONS,
+  type BookCoverStyle,
+} from "@/constants/bookCover";
 import { ApiClientError, fetchRoomDetail } from "@/lib/apiClient";
 import type { CreateRoomInput, RoomSummary } from "@/types/room";
 
@@ -53,6 +58,8 @@ function CreateRoomDialogBody({
 
   const [roomName, setRoomName] = useState("");
   const [roomDescription, setRoomDescription] = useState("");
+  const [coverColor, setCoverColor] = useState<string | null>(null);
+  const [coverStyle, setCoverStyle] = useState<BookCoverStyle>("plain");
   const [isCreating, setIsCreating] = useState(false);
   const [createError, setCreateError] = useState<{
     message: string;
@@ -119,9 +126,18 @@ function CreateRoomDialogBody({
     setCreateError(null);
 
     try {
+      const hasCustomCover = coverColor !== null || coverStyle !== "plain";
       const created = await onCreateRoom({
         name: trimmed,
         description: roomDescription.trim(),
+        ...(hasCustomCover
+          ? {
+              cover: {
+                color: coverColor,
+                style: coverStyle,
+              },
+            }
+          : {}),
       });
       onCreated(created);
     } catch (err) {
@@ -150,7 +166,7 @@ function CreateRoomDialogBody({
         role="dialog"
         aria-modal="true"
         aria-labelledby="room-modal-title"
-        className="w-full max-w-md rounded-2xl bg-[#FFFDF9] p-5 text-[#3D352E]"
+        className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl bg-[#FFFDF9] p-5 text-[#3D352E]"
       >
         <div className="flex items-start justify-between gap-2 pb-3">
           <div>
@@ -322,11 +338,75 @@ function CreateRoomDialogBody({
                 value={roomDescription}
                 onChange={(e) => setRoomDescription(e.target.value)}
                 placeholder="例: 20秒で今の気分を描きあおう"
-                className="w-full rounded-xl bg-[#FAF6F0] px-3.5 py-2.5 text-sm font-medium text-[#3D352E] placeholder:text-[#A89A8B] focus:outline-none focus:ring-2 focus:ring-[#D97757]/50"
-              />
+              className="w-full rounded-xl bg-[#FAF6F0] px-3.5 py-2.5 text-sm font-medium text-[#3D352E] placeholder:text-[#A89A8B] focus:outline-none focus:ring-2 focus:ring-[#D97757]/50"
+            />
+          </div>
+
+          <div className="space-y-2 rounded-xl bg-[#FAF6F0]/85 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#6E6256]">
+                本の表紙（任意）
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#7A6D60]">
+                <span
+                  aria-hidden="true"
+                  style={{ backgroundColor: coverColor ?? "#FFFDF8" }}
+                  className="inline-block h-4 w-3 rounded-r-[3px] rounded-l-[1.5px] border border-[#CDBCA5] shadow-2xs"
+                />
+                {BOOK_COVER_STYLE_OPTIONS.find((s) => s.id === coverStyle)?.label}
+              </span>
             </div>
 
-            <p className="rounded-xl bg-[#FAF6F0] px-3 py-2 text-[11px] leading-relaxed text-[#6E6256]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {BOOK_COVER_COLOR_PRESETS.map((preset) => {
+                const isSelected =
+                  preset.hex === null
+                    ? coverColor === null
+                    : coverColor?.toUpperCase() === preset.hex.toUpperCase();
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={isCreating}
+                    onClick={() => setCoverColor(preset.hex)}
+                    aria-label={preset.label}
+                    aria-pressed={isSelected}
+                    title={preset.label}
+                    style={{ backgroundColor: preset.swatchHex }}
+                    className={`h-7 w-7 rounded-full border transition active:scale-95 disabled:opacity-50 ${
+                      isSelected
+                        ? "border-[#D97757] ring-2 ring-[#D97757] ring-offset-1 ring-offset-[#FAF6F0]"
+                        : "border-[#D8CBB8] hover:scale-105"
+                    }`}
+                  />
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {BOOK_COVER_STYLE_OPTIONS.map((option) => {
+                const isSelected = coverStyle === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    disabled={isCreating}
+                    onClick={() => setCoverStyle(option.id)}
+                    aria-pressed={isSelected}
+                    className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition active:scale-95 disabled:opacity-50 ${
+                      isSelected
+                        ? "border-[#D97757] bg-[#FDF2EC] text-[#3D352E]"
+                        : "border-[#E6DDD0] bg-[#FFFDF9] text-[#6E6256] hover:bg-[#F3EBE0]"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <p className="rounded-xl bg-[#FAF6F0] px-3 py-2 text-[11px] leading-relaxed text-[#6E6256]">
               描いたページは消えずにずっとこの本にたまっていきます。
             </p>
 
