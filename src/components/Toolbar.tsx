@@ -30,6 +30,10 @@ export function Toolbar({
   onUndo,
   onReset,
 }: ToolbarProps) {
+  const isCustomColorSelected = !BRUSH_COLORS.some(
+    (color) => color.hex.toLowerCase() === selectedColor.toLowerCase(),
+  );
+
   return (
     <section aria-label="お絵描きツールバー" className="flex flex-col gap-2">
       {/* 上段: 色と太さ */}
@@ -40,7 +44,8 @@ export function Toolbar({
           className="flex flex-wrap items-center gap-2"
         >
           {BRUSH_COLORS.map((color) => {
-            const isSelected = selectedColor === color.hex;
+            const isSelected =
+              selectedColor.toLowerCase() === color.hex.toLowerCase();
             return (
               <button
                 key={color.id}
@@ -58,6 +63,34 @@ export function Toolbar({
               />
             );
           })}
+
+          <label
+            title="好きな色を選ぶ"
+            className={`relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition sm:h-8 sm:w-8 ${
+              isCustomColorSelected
+                ? "scale-110 ring-2 ring-[#3D352E] ring-offset-2 ring-offset-[#FAF6F0]"
+                : "ring-1 ring-[#D9CEBF] hover:scale-105"
+            }`}
+            style={{
+              background: isCustomColorSelected
+                ? selectedColor
+                : "conic-gradient(from 0deg, #D97757, #D9A441, #6B8E6E, #6A8EAE, #9B7E9E, #D97757)",
+            }}
+          >
+            <input
+              type="color"
+              value={selectedColor}
+              onChange={(e) => onSelectColor(e.target.value)}
+              aria-label="好きな色を自由に選ぶ"
+              className="sr-only"
+            />
+            <span
+              aria-hidden="true"
+              className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#FAF6F0]/90 text-[10px] font-bold leading-none text-[#3D352E]"
+            >
+              +
+            </span>
+          </label>
         </div>
 
         <div

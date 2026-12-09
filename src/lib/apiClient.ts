@@ -12,6 +12,7 @@ import type {
   DrawingPageRecord,
   RoomDetailResponse,
   RoomSummary,
+  UpdateRoomCoverInput,
 } from "@/types/room";
 
 export class ApiClientError extends Error {
@@ -107,6 +108,19 @@ export async function createRoom(
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+export async function updateRoomCover(
+  code: string,
+  input: UpdateRoomCoverInput,
+): Promise<{ room: RoomSummary }> {
+  return requestJson<{ room: RoomSummary }>(
+    `/api/rooms/${encodeURIComponent(code)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    },
+  );
 }
 
 export interface FetchRoomDetailOptions {

@@ -13,7 +13,7 @@ export interface TraceImageControlsProps {
 
 /**
  * 端末内の画像選択・カメラ撮影および下絵クリアを行うコンパクトなコントロール。
- * 20秒タイマー開始前（waiting）のみ画像選択を許可し、描画中は解除のみ行える。
+ * 8秒タイマー開始前（waiting）のみ画像選択を許可し、描画中は解除のみ行える。
  */
 export function TraceImageControls({
   hasTraceImage,

@@ -34,7 +34,7 @@ export interface UseDrawingSessionReturn {
 }
 
 /**
- * お絵描きセッションの20秒固定タイマー・状態遷移・ストローク履歴を管理するフック。
+ * お絵描きセッションの8秒固定タイマー・状態遷移・ストローク履歴を管理するフック。
  * カウントダウンは1画目のポインターダウン（beginStroke）のみをトリガーに開始する。
  */
 export function useDrawingSession(

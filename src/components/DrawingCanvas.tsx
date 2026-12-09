@@ -654,30 +654,12 @@ export function DrawingCanvas({
     <div
       ref={containerRef}
       data-canvas-viewport="true"
-      className={`relative mx-auto aspect-[4/3] w-full touch-none overscroll-none overflow-hidden rounded-xl bg-[#F5EFE5]/45 ${
+      className={`book-page-surface relative mx-auto aspect-[3/4] w-full touch-none overscroll-none overflow-hidden ${
         compact
-          ? "max-w-[min(100%,calc(min(40dvh,330px)*4/3))]"
-          : "max-w-[min(100%,calc(min(48dvh,400px)*4/3))]"
+          ? "max-w-[min(100%,calc(min(50dvh,450px)*3/4))]"
+          : "max-w-[min(100%,calc(min(56dvh,500px)*3/4))]"
       }`}
     >
-      {/* 四隅の控えめな描画範囲ガイド */}
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute left-0 top-0 h-3 w-3 border-l border-t border-[#CFC1AE]/80"
-      />
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute right-0 top-0 h-3 w-3 border-r border-t border-[#CFC1AE]/80"
-      />
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 left-0 h-3 w-3 border-b border-l border-[#CFC1AE]/80"
-      />
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 right-0 h-3 w-3 border-b border-r border-[#CFC1AE]/80"
-      />
-
       {/* 背面: トレース用下絵レイヤー（ローカル表示専用） */}
       <canvas
         ref={traceCanvasRef}

@@ -44,7 +44,7 @@ export interface PagePartTransform {
   rotation: number;
 }
 
-/** 1ページを構成する1回分（20秒）の描画パーツ */
+/** 1ページを構成する1回分（8秒）の描画パーツ */
 export interface PageDrawingPart {
   id: string;
   strokes: Stroke[];

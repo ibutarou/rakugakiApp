@@ -617,6 +617,14 @@ export function getRoomReadRecord(rawCode: string): RoomReadRecord | null {
   return getRoomReadStateMap()[code] ?? null;
 }
 
+export function useRoomReadStateMap(): Record<string, RoomReadRecord> {
+  return useSyncExternalStore(
+    subscribeClientStorage,
+    getRoomReadStateMap,
+    () => EMPTY_ROOM_READ_STATE,
+  );
+}
+
 function pruneRoomReadStateMap(
   map: Record<string, RoomReadRecord>,
 ): Record<string, RoomReadRecord> {

@@ -61,17 +61,19 @@ export function MemberTileCanvas({
 
     const syncSize = () => {
       const rect = container.getBoundingClientRect();
-      const width = Math.max(1, Math.floor(rect.width));
-      const height = Math.max(1, Math.floor(rect.height));
+      const width = rect.width > 0 ? rect.width : 1;
+      const height = rect.height > 0 ? rect.height : 1;
       const dpr = window.devicePixelRatio || 1;
+      const pixelWidth = Math.max(1, Math.round(width * dpr));
+      const pixelHeight = Math.max(1, Math.round(height * dpr));
 
       sizeRef.current = { width, height };
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
 
       const ctx = canvas.getContext("2d");
       if (ctx) {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
       }
       drawRef.current();
     };
@@ -95,7 +97,7 @@ export function MemberTileCanvas({
   return (
     <div
       ref={containerRef}
-      className="relative mx-auto aspect-[4/3] w-full max-w-[min(100%,calc(min(54dvh,440px)*4/3))] overflow-hidden"
+      className="book-page-surface relative mx-auto aspect-[3/4] w-full max-w-[min(100%,calc(min(58dvh,520px)*3/4))] overflow-hidden"
     >
       <canvas
         ref={canvasRef}

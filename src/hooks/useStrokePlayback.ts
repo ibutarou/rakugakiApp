@@ -20,7 +20,7 @@ const MIN_PLAYBACK_DURATION_MS = 300;
 export interface UseStrokePlaybackOptions {
   /** マウント時に自動で軌跡アニメーションを再生するか（デフォルト: false） */
   autoPlay?: boolean;
-  /** 初期再生倍率（デフォルト: 1） */
+  /** 初期再生倍率（デフォルト: 2） */
   initialSpeed?: PlaybackSpeed;
   /** 再生完了時に呼ばれるコールバック */
   onComplete?: () => void;
@@ -52,7 +52,7 @@ export function useStrokePlayback(
   options?: UseStrokePlaybackOptions,
 ): UseStrokePlaybackReturn {
   const autoPlay = options?.autoPlay ?? false;
-  const initialSpeed = options?.initialSpeed ?? 1;
+  const initialSpeed = options?.initialSpeed ?? 2;
   const onComplete = options?.onComplete;
 
   const bounds = useMemo(() => getStrokeTimeBounds(strokes), [strokes]);
@@ -244,7 +244,7 @@ export function usePagePlayback(
   options?: UseStrokePlaybackOptions,
 ): UseStrokePlaybackReturn {
   const autoPlay = options?.autoPlay ?? false;
-  const initialSpeed = options?.initialSpeed ?? 1;
+  const initialSpeed = options?.initialSpeed ?? 2;
   const onComplete = options?.onComplete;
 
   const timeline = useMemo(() => buildPartPlaybackTimeline(parts), [parts]);

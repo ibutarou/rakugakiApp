@@ -3,9 +3,14 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import {
+  CoverSettingsModal,
+  type CoverSettingsTab,
+} from "@/components/CoverSettingsModal";
 import { DrawingCanvas } from "@/components/DrawingCanvas";
 import { MemberTileCanvas } from "@/components/MemberTileCanvas";
 import { PageComposeStage } from "@/components/PageComposeStage";
+import { resolveRoomCoverColor } from "@/constants/bookCover";
 import { PageReactionBar } from "@/components/PageReactionBar";
 import { ResultPanel } from "@/components/ResultPanel";
 import { ShareModal, type ShareTarget } from "@/components/ShareModal";
@@ -13,6 +18,7 @@ import { Toolbar } from "@/components/Toolbar";
 import { TraceImageControls } from "@/components/TraceImageControls";
 import { usePagePlayback } from "@/hooks/useStrokePlayback";
 import { hasViewedPage, markPageAsViewed } from "@/lib/clientStorage";
+import { bakePagePartsToCoverStrokes } from "@/lib/bookCoverStrokes";
 import { normalizePageParts } from "@/lib/pageParts";
 import type {
   PageDrawingPart,
@@ -29,6 +35,7 @@ import type {
   ReactionPresetId,
   ReactionPresetMap,
 } from "@/types/reaction";
+import type { RoomCover, RoomSummary } from "@/types/room";
 
 const SWIPE_THRESHOLD_PX = 48;
 
@@ -104,6 +111,7 @@ interface BookPageContentProps {
   reactionControls?: PageReactionControls;
   isDeletingPage?: boolean;
   onOpenShare: () => void;
+  onUseAsCover?: (page: BookPage) => void;
   onRequestDelete?: (page: BookPage) => void;
 }
 
@@ -116,6 +124,7 @@ function BookPageContent({
   reactionControls,
   isDeletingPage = false,
   onOpenShare,
+  onUseAsCover,
   onRequestDelete,
 }: BookPageContentProps) {
   const [shouldAutoPlay] = useState(() => !hasViewedPage(page.id));
@@ -159,6 +168,31 @@ function BookPageContent({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {onUseAsCover && (
+              <button
+                type="button"
+                onClick={() => onUseAsCover(page)}
+                disabled={pageParts.length === 0 || isDeletingPage}
+                aria-label="この絵を表紙に登録"
+                title="表紙にする"
+                className="flex h-8 items-center gap-1 rounded-full bg-[#EFE7DA]/85 px-2.5 text-[11px] font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-3.5 w-3.5 shrink-0"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                </svg>
+                <span>表紙にする</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onOpenShare}
@@ -214,8 +248,8 @@ function BookPageContent({
         </div>
       </div>
 
-      {/* メインの枠なしイラスト */}
-      <div className="flex min-h-0 flex-1 items-center justify-center py-2 sm:py-3">
+      {/* メインの3:4開いた本ページ */}
+      <div className="flex min-h-0 flex-1 items-center justify-center px-1.5 py-2 sm:py-3">
         <MemberTileCanvas
           memberName={page.name}
           strokes={page.strokes}
@@ -252,7 +286,7 @@ interface BlankDrawingPageContentProps {
 }
 
 /**
- * 本の先頭に並ぶ「空いている白紙ページ」の描画・ツール操作エリア。
+ * 本の最後に並ぶ「空いている白紙ページ」の描画・ツール操作エリア。
  */
 function BlankDrawingPageContent({
   blankPage,
@@ -297,7 +331,7 @@ function BlankDrawingPageContent({
         </div>
 
         {/* 中央のページ配置ステージ */}
-        <div className="flex min-h-0 flex-1 items-center justify-center py-1.5 sm:py-2">
+        <div className="flex min-h-0 flex-1 items-center justify-center px-1.5 py-1.5 sm:py-2">
           <PageComposeStage
             compact
             parts={blankPage.parts}
@@ -398,8 +432,8 @@ function BlankDrawingPageContent({
         </p>
       )}
 
-      {/* 中央の枠なし紙面キャンバス */}
-      <div className="flex min-h-0 flex-1 items-center justify-center py-1.5 sm:py-2">
+      {/* 中央の3:4本ページキャンバス */}
+      <div className="flex min-h-0 flex-1 items-center justify-center px-1.5 py-1.5 sm:py-2">
         <DrawingCanvas
           compact
           phase={blankPage.phase}
@@ -455,6 +489,7 @@ function BlankDrawingPageContent({
 interface BookPageViewProps {
   roomName: string;
   roomCode?: string;
+  roomCover?: RoomCover | null;
   pages: BookPage[];
   totalPageCount?: number;
   hasMoreOlder?: boolean;
@@ -474,17 +509,19 @@ interface BookPageViewProps {
     pageId: string,
   ) => Promise<{ ok: true } | { ok: false; message: string; hint?: string }>;
   onLeaveRoom?: () => Promise<void>;
+  onCoverUpdated?: (updatedRoom: RoomSummary) => void;
   reactionControls?: PageReactionControls;
   blankPage: BlankPageControls;
 }
 
 /**
- * ルーム内の1ページ閲覧・先頭白紙ページ描画の統合画面（「本の片側1ページ」調の3段構成）。
- * 先頭の空き白紙ページ p.1 と、既存投稿 p.2〜p.(N+1) を1つのページ列としてシームレスに行き来できる。
+ * ルーム内の1ページ閲覧・末尾白紙ページ描画の統合画面（「本の片側1ページ」調の3段構成）。
+ * 既存投稿 p.1〜p.N と、末尾の空き白紙ページ p.(N+1) を1つのページ列としてシームレスに行き来できる。
  */
 export function BookPageView({
   roomName,
   roomCode,
+  roomCover,
   pages,
   totalPageCount,
   hasMoreOlder = false,
@@ -500,6 +537,7 @@ export function BookPageView({
   onSelectSlot,
   onDeletePage,
   onLeaveRoom,
+  onCoverUpdated,
   reactionControls,
   blankPage,
 }: BookPageViewProps) {
@@ -509,13 +547,15 @@ export function BookPageView({
     pages.length,
   );
   const totalBookSlots = effectiveTotalPageCount + 1;
-  const blankSlotIndex = 0;
+  const blankSlotIndex = pages.length;
   const maxSlotIndex = totalSlots - 1;
   const safeSlotIndex = Math.min(Math.max(0, activeSlotIndex), maxSlotIndex);
   const isBlankPage = safeSlotIndex === blankSlotIndex;
-  const currentArtworkPage = isBlankPage ? null : pages[safeSlotIndex - 1];
+  const currentArtworkPage = isBlankPage ? null : pages[safeSlotIndex];
   const currentAbsolutePageNumber =
-    isBlankPage || !currentArtworkPage ? 1 : currentArtworkPage.pageNumber;
+    isBlankPage || !currentArtworkPage
+      ? totalBookSlots
+      : currentArtworkPage.pageNumber;
 
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [copiedTarget, setCopiedTarget] = useState<"code" | "url" | null>(null);
@@ -530,10 +570,19 @@ export function BookPageView({
   const [isLeaveConfirmOpen, setIsLeaveConfirmOpen] = useState(false);
   const [isLeavingRoom, setIsLeavingRoom] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
+  const [coverModalSeed, setCoverModalSeed] = useState<{
+    tab: CoverSettingsTab;
+    strokesOverride: Stroke[] | null;
+  } | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const hasMenuActions = Boolean(roomCode || onRefresh || onLeaveRoom);
+  const isCoverSettingsOpen = coverModalSeed !== null;
+  const canEditCover = Boolean(roomCode && onCoverUpdated);
+  const displayRoomTitle = roomCover?.title?.trim() || roomName;
+  const hasMenuActions = Boolean(
+    roomCode || onRefresh || onLeaveRoom || canEditCover,
+  );
 
   useEffect(() => {
     if (!isMenuOpen) return;
@@ -573,8 +622,12 @@ export function BookPageView({
     blankPage.editorMode === "draw" &&
     blankPage.phase === "drawing";
   const hasOpenConfirmDialog =
-    deleteTargetPage !== null || isLeaveConfirmOpen;
-  const canPrev = !isNavigationLocked && !hasOpenConfirmDialog && safeSlotIndex > 0;
+    deleteTargetPage !== null || isLeaveConfirmOpen || isCoverSettingsOpen;
+  const canPrev =
+    !isNavigationLocked &&
+    !hasOpenConfirmDialog &&
+    (safeSlotIndex > 0 ||
+      (safeSlotIndex === 0 && hasMoreOlder && Boolean(onLoadOlderPages)));
   const canNext =
     !isNavigationLocked && !hasOpenConfirmDialog && safeSlotIndex < maxSlotIndex;
 
@@ -583,7 +636,7 @@ export function BookPageView({
 
   const handleGoPrev = useCallback(() => {
     if (!canPrev) return;
-    if (safeSlotIndex === 1 && hasMoreOlder && onLoadOlderPages) {
+    if (safeSlotIndex === 0 && hasMoreOlder && onLoadOlderPages) {
       void onLoadOlderPages({ moveToPrevious: true });
       return;
     }
@@ -735,7 +788,7 @@ export function BookPageView({
   };
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col overflow-x-clip px-4 py-2.5 sm:border-l sm:border-[#E6DDD0]/80 sm:px-7 sm:py-3">
+    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col overflow-x-clip px-4 py-2.5 sm:px-7 sm:py-3">
       {/* 上部（1行のシンプルなヘッダー） */}
       <header className="shrink-0 border-b border-[#E6DDD0]/80 pb-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -759,11 +812,37 @@ export function BookPageView({
             </svg>
           </Link>
 
+          {canEditCover && (
+            <button
+              type="button"
+              onClick={() =>
+                setCoverModalSeed({ tab: "design", strokesOverride: null })
+              }
+              disabled={isNavigationLocked || isDrawingNow}
+              aria-label="本の表紙を設定"
+              title="本の表紙を設定"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#EFE7DA]/70 transition hover:bg-[#E7DAC7] active:scale-95 disabled:opacity-45"
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  backgroundColor: resolveRoomCoverColor(
+                    roomCover?.color,
+                    roomCode ?? roomName,
+                  ),
+                }}
+                className="relative flex h-5 w-4 overflow-hidden rounded-r-[3px] rounded-l-[1.5px] border border-[#C5B49D] shadow-[1px_1px_0_rgba(122,102,80,0.25)]"
+              >
+                <span className="h-full w-1 shrink-0 bg-black/15" />
+              </span>
+            </button>
+          )}
+
           <h1
             className="min-w-0 flex-1 truncate text-base font-bold tracking-tight text-[#3D352E] sm:text-lg"
-            title={roomName}
+            title={displayRoomTitle}
           >
-            {roomName}
+            {displayRoomTitle}
           </h1>
 
           <div className="flex shrink-0 items-center gap-1.5">
@@ -853,6 +932,24 @@ export function BookPageView({
                       </>
                     )}
 
+                    {canEditCover && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setIsMenuOpen(false);
+                          setCoverModalSeed({
+                            tab: "design",
+                            strokesOverride: null,
+                          });
+                        }}
+                        disabled={isNavigationLocked || isDrawingNow}
+                        className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-bold text-[#5E5348] transition hover:bg-[#EFE7DA]/75 disabled:opacity-45"
+                      >
+                        <span>本の表紙を設定</span>
+                      </button>
+                    )}
+
                     {onRefresh && (
                       <button
                         type="button"
@@ -915,11 +1012,11 @@ export function BookPageView({
         </div>
       )}
 
-      {/* 中央（先頭の空き白紙ページ または 閲覧ページ） */}
+      {/* 中央（末尾の空き白紙ページ または 閲覧ページ） */}
       <article
         aria-label={
           isBlankPage || !currentArtworkPage
-            ? `p.${safeSlotIndex + 1} 白紙ページ`
+            ? `p.${totalBookSlots} 白紙ページ`
             : `p.${currentArtworkPage.pageNumber} ${currentArtworkPage.name}のページ`
         }
         onTouchStart={handleTouchStart}
@@ -962,6 +1059,21 @@ export function BookPageView({
               page={currentArtworkPage}
               reactionControls={reactionControls}
               isDeletingPage={isDeletingPage}
+              onUseAsCover={
+                canEditCover
+                  ? (targetPage) => {
+                      const baked = bakePagePartsToCoverStrokes(
+                        targetPage.parts,
+                        targetPage.strokes,
+                      );
+                      if (baked.length === 0) return;
+                      setCoverModalSeed({
+                        tab: "design",
+                        strokesOverride: baked,
+                      });
+                    }
+                  : undefined
+              }
               onRequestDelete={
                 onDeletePage
                   ? (targetPage) => {
@@ -980,7 +1092,7 @@ export function BookPageView({
                   strokes: currentArtworkPage.strokes,
                   parts: pageParts,
                   authorName: currentArtworkPage.name,
-                  roomName,
+                  roomName: displayRoomTitle,
                   sourceLabel: `p.${currentArtworkPage.pageNumber} ${currentArtworkPage.name}`,
                 });
               }}
@@ -1055,7 +1167,7 @@ export function BookPageView({
                 type="button"
                 onClick={() =>
                   void onLoadOlderPages({
-                    moveToPrevious: safeSlotIndex === 1,
+                    moveToPrevious: safeSlotIndex === 0,
                   })
                 }
                 disabled={isLoadingOlder}
@@ -1141,6 +1253,23 @@ export function BookPageView({
           });
         }}
       />
+      {roomCode && onCoverUpdated && (
+        <CoverSettingsModal
+          isOpen={isCoverSettingsOpen}
+          roomName={roomName}
+          roomCode={roomCode}
+          pageCount={effectiveTotalPageCount}
+          currentCover={roomCover}
+          availablePages={pages}
+          initialTab={coverModalSeed?.tab}
+          initialStrokesOverride={coverModalSeed?.strokesOverride}
+          onClose={() => setCoverModalSeed(null)}
+          onSaved={(updatedRoom) => {
+            onCoverUpdated(updatedRoom);
+            setCoverModalSeed(null);
+          }}
+        />
+      )}
     </main>
   );
 }

@@ -10,6 +10,7 @@ import {
   normalizeRoomCode,
   toApiErrorResponse,
   toIsoString,
+  validateRoomCoverInput,
   type DrawingPageRow,
   type PageReactionRow,
   type RoomRow,
@@ -67,7 +68,19 @@ export async function GET(
     await ensureSchema();
 
     const roomRows = (await sql`
-      SELECT id, code, name, description, ttl_hours, created_at, updated_at
+      SELECT
+        id,
+        code,
+        name,
+        description,
+        ttl_hours,
+        cover_color,
+        cover_title,
+        cover_style,
+        cover_strokes,
+        cover_updated_at,
+        created_at,
+        updated_at
       FROM rooms
       WHERE code = ${code}
       LIMIT 1
@@ -226,17 +239,160 @@ export async function GET(
       latest_page_at: latestPageAt,
     });
 
-    return NextResponse.json({
-      room,
-      pages,
-      pagination: {
-        totalCount,
-        limit,
-        hasMoreOlder,
-        oldestCursor,
+    return NextResponse.json(
+      {
+        room,
+        pages,
+        pagination: {
+          totalCount,
+          limit,
+          hasMoreOlder,
+          oldestCursor,
+        },
+        serverTime: new Date().toISOString(),
       },
-      serverTime: new Date().toISOString(),
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  } catch (error) {
+    return toApiErrorResponse(error);
+  }
+}
+
+/**
+ * 指定されたルームコードの「本の表紙」設定（カラー・テーマ・タイトル）を更新する。
+ */
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ code: string }> },
+) {
+  await connection();
+
+  const { code: rawCode } = await context.params;
+  const code = normalizeRoomCode(rawCode);
+
+  if (!isValidRoomCodeFormat(code)) {
+    return jsonApiError(
+      404,
+      "NOT_FOUND",
+      "ルームコードが見つかりませんでした。コードを確認してください。",
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonApiError(
+      400,
+      "VALIDATION_ERROR",
+      "リクエスト本文のJSON形式が不正です。",
+    );
+  }
+
+  const coverCheck = validateRoomCoverInput(body);
+  if (!coverCheck.ok) {
+    return jsonApiError(
+      coverCheck.tooLarge ? 413 : 400,
+      coverCheck.tooLarge ? "PAYLOAD_TOO_LARGE" : "VALIDATION_ERROR",
+      coverCheck.message,
+    );
+  }
+
+  try {
+    const sql = getSql();
+    await ensureSchema();
+
+    const updatedRows = (
+      coverCheck.value.hasStrokesField
+        ? await sql`
+            UPDATE rooms
+            SET
+              cover_color = ${coverCheck.value.color},
+              cover_title = ${coverCheck.value.title},
+              cover_style = ${coverCheck.value.style},
+              cover_strokes = ${
+                coverCheck.value.strokes &&
+                coverCheck.value.strokes.length > 0
+                  ? JSON.stringify(coverCheck.value.strokes)
+                  : null
+              }::jsonb,
+              cover_updated_at = NOW(),
+              updated_at = NOW()
+            WHERE code = ${code}
+            RETURNING
+              id,
+              code,
+              name,
+              description,
+              ttl_hours,
+              cover_color,
+              cover_title,
+              cover_style,
+              cover_strokes,
+              cover_updated_at,
+              created_at,
+              updated_at
+          `
+        : await sql`
+            UPDATE rooms
+            SET
+              cover_color = ${coverCheck.value.color},
+              cover_title = ${coverCheck.value.title},
+              cover_style = ${coverCheck.value.style},
+              cover_updated_at = NOW(),
+              updated_at = NOW()
+            WHERE code = ${code}
+            RETURNING
+              id,
+              code,
+              name,
+              description,
+              ttl_hours,
+              cover_color,
+              cover_title,
+              cover_style,
+              cover_strokes,
+              cover_updated_at,
+              created_at,
+              updated_at
+          `
+    ) as RoomRow[];
+
+    if (updatedRows.length === 0) {
+      return jsonApiError(
+        404,
+        "NOT_FOUND",
+        "ルームコードが見つかりませんでした。コードを確認してください。",
+      );
+    }
+
+    const roomRow = updatedRows[0];
+    const aggregateRows = (await sql`
+      SELECT
+        COUNT(*)::int AS total_count,
+        MAX(created_at) AS latest_page_at
+      FROM drawing_pages
+      WHERE room_id = ${roomRow.id}
+    `) as Array<{ total_count: number; latest_page_at: string | Date | null }>;
+
+    const room = mapRoomRow({
+      ...roomRow,
+      active_page_count: Number(aggregateRows[0]?.total_count ?? 0) || 0,
+      latest_page_at: aggregateRows[0]?.latest_page_at ?? null,
     });
+
+    return NextResponse.json(
+      { room },
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      },
+    );
   } catch (error) {
     return toApiErrorResponse(error);
   }

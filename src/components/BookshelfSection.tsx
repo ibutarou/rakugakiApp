@@ -1,20 +1,39 @@
 "use client";
 
-import { RoomCard } from "@/components/RoomCard";
+import { useEffect, useRef, useState } from "react";
+import {
+  RoomCard,
+  type RoomContextMenuTrigger,
+} from "@/components/RoomCard";
+import { Icon } from "@/components/ui/Icon";
 import type { RoomsErrorState } from "@/hooks/useRooms";
+import {
+  hasUnreadRoomPages,
+  type RoomReadRecord,
+} from "@/lib/roomReadNavigation";
 import type { RoomSummary } from "@/types/room";
 
 interface BookshelfSectionProps {
   rooms: RoomSummary[];
-  recentRoomCodes: ReadonlySet<string>;
-  referenceNowMs?: number;
+  readStateMap?: Readonly<Record<string, RoomReadRecord>>;
   isLoading: boolean;
   error: RoomsErrorState | null;
   onReload: () => void;
   onOpenCreate: () => void;
   onOpenJoin: () => void;
+  onRequestEditRoom?: (room: RoomSummary) => void;
   onRequestLeaveRoom?: (room: RoomSummary) => void;
 }
+
+interface ActiveContextMenu {
+  roomId: string;
+  left: number;
+  top: number;
+}
+
+const CONTEXT_MENU_WIDTH = 176;
+const CONTEXT_MENU_HEIGHT = 124;
+const CONTEXT_MENU_MARGIN = 12;
 
 function ShelfPlank() {
   return (
@@ -31,48 +50,121 @@ function ShelfPlank() {
  */
 export function BookshelfSection({
   rooms,
-  recentRoomCodes,
-  referenceNowMs,
+  readStateMap,
   isLoading,
   error,
   onReload,
   onOpenCreate,
   onOpenJoin,
+  onRequestEditRoom,
   onRequestLeaveRoom,
 }: BookshelfSectionProps) {
+  const [contextMenu, setContextMenu] = useState<ActiveContextMenu | null>(
+    null,
+  );
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const activeMenuRoom = contextMenu
+    ? (rooms.find((room) => room.id === contextMenu.roomId) ?? null)
+    : null;
+  const hasContextActions = Boolean(onRequestEditRoom || onRequestLeaveRoom);
+
+  useEffect(() => {
+    if (!activeMenuRoom) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (menuRef.current && target && menuRef.current.contains(target)) {
+        return;
+      }
+      setContextMenu(null);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setContextMenu(null);
+      }
+    };
+
+    const handleDismiss = () => {
+      setContextMenu(null);
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("scroll", handleDismiss, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener("resize", handleDismiss);
+
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("scroll", handleDismiss, true);
+      window.removeEventListener("resize", handleDismiss);
+    };
+  }, [activeMenuRoom]);
+
+  const handleOpenContextMenu = (
+    room: RoomSummary,
+    trigger: RoomContextMenuTrigger,
+  ) => {
+    if (!hasContextActions) return;
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rawLeft = trigger.viaTouch
+      ? trigger.x - CONTEXT_MENU_WIDTH / 2
+      : trigger.x;
+    const left = Math.min(
+      Math.max(CONTEXT_MENU_MARGIN, rawLeft),
+      Math.max(CONTEXT_MENU_MARGIN, vw - CONTEXT_MENU_WIDTH - CONTEXT_MENU_MARGIN),
+    );
+    const top = trigger.viaTouch
+      ? trigger.y - CONTEXT_MENU_HEIGHT - 16 >= CONTEXT_MENU_MARGIN
+        ? trigger.y - CONTEXT_MENU_HEIGHT - 16
+        : Math.min(
+            trigger.y + 16,
+            Math.max(
+              CONTEXT_MENU_MARGIN,
+              vh - CONTEXT_MENU_HEIGHT - CONTEXT_MENU_MARGIN,
+            ),
+          )
+      : trigger.y + CONTEXT_MENU_HEIGHT + CONTEXT_MENU_MARGIN <= vh
+        ? trigger.y
+        : Math.max(CONTEXT_MENU_MARGIN, trigger.y - CONTEXT_MENU_HEIGHT);
+
+    setContextMenu({
+      roomId: room.id,
+      left,
+      top,
+    });
+  };
+
   const totalSlots = rooms.length + 1;
   const mobilePadCount = (2 - (totalSlots % 2)) % 2;
   const desktopPadCount = (3 - (totalSlots % 3)) % 3;
 
   return (
-    <section aria-labelledby="bookshelf-heading" className="mt-4 flex flex-col">
+    <section aria-labelledby="bookshelf-heading" className="mt-5 flex flex-col">
       {/* セクション見出し行 */}
-      <div className="mb-2 flex items-center justify-between gap-2">
+      <div className="mb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span
             aria-hidden="true"
-            className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#EFE6D8] text-[#8E7058]"
+            className="flex h-6 w-6 items-center justify-center rounded-lg border border-line bg-paper text-ink-soft"
           >
-            <svg
-              viewBox="0 0 24 24"
-              className="h-3.5 w-3.5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.1"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
-            </svg>
+            <Icon name="book" size="xs" />
           </span>
           <h2
             id="bookshelf-heading"
-            className="text-sm font-bold text-[#3D352E] sm:text-base"
+            className="text-sm font-bold text-ink sm:text-base"
           >
             みんなの本棚
           </h2>
           {!isLoading && !error && (
-            <span className="rounded-full bg-[#EFE7DA] px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#6E6256]">
+            <span className="rounded-md bg-paper-deep px-2 py-0.5 text-[11px] font-bold tabular-nums text-ink-soft">
               {rooms.length}冊
             </span>
           )}
@@ -82,7 +174,7 @@ export function BookshelfSection({
           type="button"
           onClick={onReload}
           disabled={isLoading}
-          className="rounded-full px-2.5 py-1 text-xs font-bold text-[#7A6D60] transition hover:bg-[#EFE7DA]/70 hover:text-[#3D352E] disabled:opacity-50"
+          className="rounded-lg px-2.5 py-1 text-xs font-bold text-ink-soft transition hover:bg-paper-deep/70 hover:text-ink disabled:opacity-50"
         >
           {isLoading ? "読み込み中..." : "更新"}
         </button>
@@ -90,7 +182,7 @@ export function BookshelfSection({
 
       {/* 本棚本体フレーム */}
       {isLoading ? (
-        <div className="overflow-hidden rounded-2xl border border-[#DFD2BE] bg-[#F3EBDD]/85 shadow-[inset_0_2px_8px_rgba(94,74,52,0.06)]">
+        <div className="overflow-hidden rounded-2xl border border-line bg-shelf/90 shadow-[inset_0_2px_8px_rgba(94,74,52,0.06)]">
           <div className="grid grid-cols-2 sm:grid-cols-3">
             {[0, 1, 2].map((skeletonIndex) => (
               <div
@@ -99,7 +191,7 @@ export function BookshelfSection({
                 aria-hidden="true"
               >
                 <div className="px-2.5 pt-4 pb-0 sm:px-3.5 sm:pt-5">
-                  <div className="min-h-[11.75rem] w-full animate-pulse rounded-r-xl rounded-l-[5px] border border-[#DFD2BE] bg-[#FAF4EA]/85 sm:min-h-[12.5rem]" />
+                  <div className="aspect-[3/4] w-full animate-pulse rounded-r-[11px] rounded-l-[4px] border border-line bg-paper/85" />
                 </div>
                 <ShelfPlank />
               </div>
@@ -113,11 +205,11 @@ export function BookshelfSection({
             </div>
           </div>
           <div className="px-4 py-3 text-center">
-            <p className="text-xs font-bold text-[#6E6256]">
+            <p className="text-xs font-bold text-ink-soft">
               本棚を読み込み中...
             </p>
-            <p className="mt-0.5 text-[11px] text-[#8A7B6D]">
-              データベース起動中は数秒かかることがあります
+            <p className="mt-0.5 text-[11px] text-ink-faint">
+              本棚をととのえています… 少しお待ちください
             </p>
           </div>
         </div>
@@ -131,8 +223,8 @@ export function BookshelfSection({
               </p>
             )}
             {error.code === "DB_NOT_CONFIGURED" && (
-              <div className="mt-2 rounded-xl bg-[#FFFDF9]/85 p-3 text-xs text-[#5E5348]">
-                <p className="font-bold">セットアップ手順:</p>
+              <div className="mt-2 rounded-xl border border-line bg-paper/90 p-3 text-xs text-ink-soft">
+                <p className="font-bold text-ink">セットアップ手順:</p>
                 <ol className="mt-1 list-inside list-decimal space-y-0.5 text-[11px] leading-relaxed">
                   <li>
                     <code>.env.example</code> を参考に <code>.env.local</code>{" "}
@@ -150,41 +242,41 @@ export function BookshelfSection({
           <button
             type="button"
             onClick={onReload}
-            className="rounded-full bg-[#D97757] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#C96747] active:scale-95"
+            className="rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white transition hover:bg-accent-strong active:scale-95"
           >
             再試行する
           </button>
         </div>
       ) : rooms.length === 0 ? (
-        <div className="overflow-hidden rounded-2xl border border-[#DFD2BE] bg-[#F3EBDD]/85 shadow-[inset_0_2px_8px_rgba(94,74,52,0.06)]">
+        <div className="overflow-hidden rounded-2xl border border-line bg-shelf/90 shadow-[inset_0_2px_8px_rgba(94,74,52,0.06)]">
           <div className="flex flex-col items-center px-4 pt-6 pb-4 text-center sm:px-6 sm:pt-7">
             {/* 空の本棚に置かれた本のシルエット装飾 */}
             <div
               aria-hidden="true"
               className="mb-3 flex items-end justify-center gap-2"
             >
-              <span className="h-14 w-9 rounded-r-md rounded-l-[3px] border border-dashed border-[#CBBBA4] bg-[#FAF4EA]/70" />
-              <span className="h-16 w-11 rounded-r-md rounded-l-[3px] border border-[#D8C7B2] bg-[#FFFDF9] shadow-xs" />
-              <span className="h-12 w-8 rounded-r-md rounded-l-[3px] border border-dashed border-[#CBBBA4] bg-[#FAF4EA]/70" />
+              <span className="h-14 w-9 rounded-r-md rounded-l-[3px] border border-dashed border-line-strong bg-paper/70" />
+              <span className="h-16 w-11 rounded-r-md rounded-l-[3px] border border-line-strong bg-paper shadow-xs" />
+              <span className="h-12 w-8 rounded-r-md rounded-l-[3px] border border-dashed border-line-strong bg-paper/70" />
             </div>
-            <p className="text-sm font-bold text-[#3D352E]">
+            <p className="text-sm font-bold text-ink">
               まだ本棚に本がありません
             </p>
-            <p className="mt-1 max-w-xs text-xs leading-relaxed text-[#7A6D60]">
+            <p className="mt-1 max-w-xs text-xs leading-relaxed text-ink-soft">
               最初の本をつくって友達にコードを共有するか、届いたコードから本棚に追加できます。
             </p>
             <div className="mt-4 flex w-full max-w-xs flex-col gap-2 sm:flex-row sm:justify-center">
               <button
                 type="button"
                 onClick={onOpenCreate}
-                className="min-h-10 rounded-full bg-[#D97757] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#C96747] active:scale-95"
+                className="min-h-10 rounded-xl bg-accent px-4 py-2 text-xs font-bold text-white transition hover:bg-accent-strong active:scale-95"
               >
                 最初の本をつくる
               </button>
               <button
                 type="button"
                 onClick={onOpenJoin}
-                className="min-h-10 rounded-full bg-[#FFFDF9] px-4 py-2 text-xs font-bold text-[#4C6D8A] ring-1 ring-[#C7D6E4] transition hover:bg-[#EDF3F8] active:scale-95"
+                className="min-h-10 rounded-xl border border-line bg-paper px-4 py-2 text-xs font-bold text-ink-soft transition hover:border-line-strong hover:bg-paper-warm hover:text-ink active:scale-95"
               >
                 コードで参加する
               </button>
@@ -193,16 +285,21 @@ export function BookshelfSection({
           <ShelfPlank />
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-[#DFD2BE] bg-[#F3EBDD]/85 shadow-[inset_0_2px_8px_rgba(94,74,52,0.06)]">
+        <div className="overflow-hidden rounded-2xl border border-line bg-shelf/90 shadow-[inset_0_2px_8px_rgba(94,74,52,0.06)]">
           <ul className="grid grid-cols-2 sm:grid-cols-3">
             {rooms.map((room) => (
               <li key={room.id} className="flex flex-col justify-end">
                 <div className="px-2.5 pt-4 pb-0 sm:px-3.5 sm:pt-5">
                   <RoomCard
                     room={room}
-                    isRecent={recentRoomCodes.has(room.code)}
-                    referenceNowMs={referenceNowMs}
-                    onRequestLeave={onRequestLeaveRoom}
+                    hasUnread={hasUnreadRoomPages(
+                      room,
+                      readStateMap?.[room.code],
+                    )}
+                    isMenuOpen={activeMenuRoom?.id === room.id}
+                    onOpenContextMenu={
+                      hasContextActions ? handleOpenContextMenu : undefined
+                    }
                   />
                 </div>
                 <ShelfPlank />
@@ -215,30 +312,19 @@ export function BookshelfSection({
                 <button
                   type="button"
                   onClick={onOpenCreate}
-                  className="group flex min-h-[11.75rem] w-full flex-col items-center justify-center gap-2 rounded-r-xl rounded-l-[5px] border-2 border-dashed border-[#CDBCA5] bg-[#FAF4EA]/65 p-3 text-center transition hover:-translate-y-1 hover:border-[#D97757]/70 hover:bg-[#FFFDF9] active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97757] sm:min-h-[12.5rem]"
+                  className="group flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-r-[11px] rounded-l-[4px] border-2 border-dashed border-line-strong bg-paper/65 p-3 text-center transition hover:-translate-y-1 hover:border-accent/70 hover:bg-paper active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <span
                     aria-hidden="true"
-                    className="flex h-10 w-10 items-center justify-center rounded-full bg-[#EFE5D6] text-[#B86948] transition group-hover:bg-[#D97757] group-hover:text-white"
+                    className="flex h-10 w-10 items-center justify-center rounded-xl bg-paper-deep text-ink-soft transition group-hover:bg-accent group-hover:text-white"
                   >
-                    <svg
-                      viewBox="0 0 24 24"
-                      className="h-5 w-5"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.3"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M12 5v14" />
-                      <path d="M5 12h14" />
-                    </svg>
+                    <Icon name="plus" size="md" />
                   </span>
-                  <span className="text-xs font-bold text-[#5E5348] group-hover:text-[#3D352E]">
+                  <span className="text-xs font-bold text-ink-soft group-hover:text-ink">
                     あたらしい本
                   </span>
-                  <span className="text-[10px] leading-tight text-[#8A7B6D]">
-                    6桁コードを発行
+                  <span className="text-[10px] leading-tight text-ink-faint">
+                    みんなで描く1冊
                   </span>
                 </button>
               </div>
@@ -269,6 +355,60 @@ export function BookshelfSection({
               </li>
             ))}
           </ul>
+        </div>
+      )}
+
+      {!isLoading && !error && rooms.length > 0 && hasContextActions && (
+        <p className="mt-2 text-right text-[11px] text-ink-faint">
+          本の長押し・右クリックで表紙の編集や整理ができます
+        </p>
+      )}
+
+      {contextMenu && activeMenuRoom && (
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label={`${activeMenuRoom.cover?.title?.trim() || activeMenuRoom.name}の操作`}
+          style={{ left: contextMenu.left, top: contextMenu.top }}
+          className="fixed z-50 w-44 overflow-hidden rounded-2xl border border-line bg-paper/95 p-1.5 shadow-lg backdrop-blur-xs"
+        >
+          <p className="truncate border-b border-line px-2.5 py-1.5 text-[11px] font-bold text-ink-soft">
+            {activeMenuRoom.cover?.title?.trim() || activeMenuRoom.name}
+          </p>
+
+          <div className="mt-1 space-y-0.5">
+            {onRequestEditRoom && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = activeMenuRoom;
+                  setContextMenu(null);
+                  onRequestEditRoom(target);
+                }}
+                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-bold text-ink transition hover:bg-paper-deep/75 active:scale-[0.98]"
+              >
+                <Icon name="pen" size="xs" className="text-ink-soft" />
+                <span>表紙を編集</span>
+              </button>
+            )}
+
+            {onRequestLeaveRoom && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const target = activeMenuRoom;
+                  setContextMenu(null);
+                  onRequestLeaveRoom(target);
+                }}
+                className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-bold text-[#A54428] transition hover:bg-[#F6E5DD]/85 active:scale-[0.98]"
+              >
+                <Icon name="logout" size="xs" />
+                <span>本棚から外す</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
     </section>

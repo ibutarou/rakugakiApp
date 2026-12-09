@@ -17,8 +17,8 @@ export const BRUSH_SIZES: BrushSize[] = [
   { id: "thick", label: "ふとい", sizeRatio: 0.034 },
 ];
 
-/** 制限時間は20秒固定 */
-export const FIXED_DURATION_SEC = 20;
+/** 制限時間は8秒固定 */
+export const FIXED_DURATION_SEC = 8;
 export const DEFAULT_DURATION_SEC = FIXED_DURATION_SEC;
 
 /**
@@ -27,7 +27,7 @@ export const DEFAULT_DURATION_SEC = FIXED_DURATION_SEC;
  */
 export const FREE_DRAWING_PROMPT_TEXT = "いまの落書き";
 
-/** 1ページあたりに描ける最大パーツ数（20秒×最大5回） */
+/** 1ページあたりに描ける最大パーツ数（8秒×最大5回） */
 export const MAX_PAGE_PARTS = 5;
 
 /** 配置ステージ上のパーツ拡大率の範囲 */

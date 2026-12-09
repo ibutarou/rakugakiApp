@@ -35,7 +35,7 @@ type ShareMode = "image" | "video";
 export function ShareModal({ target, onClose }: ShareModalProps) {
   const [mode, setMode] = useState<ShareMode>("image");
   const [videoSpeed, setVideoSpeed] = useState<PlaybackSpeed>(
-    target.initialSpeed ?? 1,
+    target.initialSpeed ?? 2,
   );
 
   const [imageStatus, setImageStatus] = useState<"loading" | "ready" | "error">(
@@ -76,8 +76,8 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
         ? `${target.roomName} | らくがきタイマー`
         : "らくがきタイマー",
       text: target.authorName?.trim()
-        ? `${target.authorName.trim()}さんの20秒らくがき`
-        : "20秒のらくがきを描いたよ！",
+        ? `${target.authorName.trim()}さんの8秒らくがき`
+        : "8秒のらくがきを描いたよ！",
     }),
     [target.authorName, target.roomName],
   );
@@ -550,7 +550,7 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
           {/* 写真（PNG）モード */}
           {mode === "image" && (
             <div role="tabpanel" aria-label="写真（PNG）" className="space-y-3">
-              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#EAE0D0] bg-[#FAF6F0]">
+              <div className="relative mx-auto aspect-[3/4] w-full max-w-[min(100%,calc(min(44dvh,360px)*3/4))] overflow-hidden rounded-2xl border border-[#EAE0D0] bg-[#FAF6F0]">
                 {imageStatus === "loading" && (
                   <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
                     <span
@@ -696,7 +696,7 @@ export function ShareModal({ target, onClose }: ShareModalProps) {
                   </div>
 
                   {/* プレビュー／録画進行領域 */}
-                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#EAE0D0] bg-[#FAF6F0]">
+                  <div className="relative mx-auto aspect-[3/4] w-full max-w-[min(100%,calc(min(44dvh,360px)*3/4))] overflow-hidden rounded-2xl border border-[#EAE0D0] bg-[#FAF6F0]">
                     {videoStatus === "idle" && (
                       <div className="relative flex h-full w-full items-center justify-center">
                         {imagePreviewUrl && (

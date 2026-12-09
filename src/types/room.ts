@@ -1,5 +1,8 @@
+import type { BookCoverStyle } from "@/constants/bookCover";
 import type { PageDrawingPart, Stroke } from "@/types/drawing";
 import type { PageReactionRecord } from "@/types/reaction";
+
+export type { BookCoverStyle };
 
 /** APIエラー種別 */
 export type ApiErrorCode =
@@ -19,6 +22,23 @@ export interface ApiErrorPayload {
   };
 }
 
+/** 共有ルーム（本）の表紙データ */
+export interface RoomCover {
+  color: string | null;
+  title: string | null;
+  style?: BookCoverStyle | null;
+  strokes: Stroke[];
+  updatedAt: string | null;
+}
+
+/** 表紙設定の更新リクエスト入力 */
+export interface UpdateRoomCoverInput {
+  color?: string | null;
+  title?: string | null;
+  style?: BookCoverStyle | null;
+  strokes?: Stroke[] | null;
+}
+
 /** ホーム画面の本棚／APIで扱う共有ルーム概要 */
 export interface RoomSummary {
   id: string;
@@ -30,6 +50,7 @@ export interface RoomSummary {
   createdAt: string;
   updatedAt?: string;
   latestPageAt?: string | null;
+  cover?: RoomCover | null;
 }
 
 /** Neon Postgres に保存・取得される落書きページレコード */
@@ -71,6 +92,7 @@ export interface CreateRoomInput {
   name: string;
   description?: string;
   ttlHours?: number;
+  cover?: UpdateRoomCoverInput;
 }
 
 /** 落書きページ投稿APIへの入力 */
@@ -112,5 +134,6 @@ export interface CanvasRoomInfo {
   name: string;
   description?: string;
   ttlHours?: number;
+  cover?: RoomCover | null;
   isFreeCanvas: boolean;
 }

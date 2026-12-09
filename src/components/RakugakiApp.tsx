@@ -56,7 +56,11 @@ import type {
 } from "@/types/drawing";
 import type { BookPage } from "@/types/member";
 import type { PageReactionRecord } from "@/types/reaction";
-import type { CanvasRoomInfo, DrawingPageRecord } from "@/types/room";
+import type {
+  CanvasRoomInfo,
+  DrawingPageRecord,
+  RoomSummary,
+} from "@/types/room";
 
 interface RakugakiAppProps {
   room?: CanvasRoomInfo;
@@ -74,13 +78,14 @@ interface RakugakiAppProps {
   onLeaveRoom?: () => Promise<void>;
   onReactionCreated?: (pageId: string, reaction: PageReactionRecord) => void;
   onReactionDeleted?: (pageId: string, reactionId: string) => void;
+  onRoomUpdated?: (room: RoomSummary) => void;
 }
 
 type PageCursor = { kind: "artwork"; index: number } | { kind: "blank" };
 
 /**
  * 「絵本の中」の世界観でルーム内を管理するメインコンテナ。
- * 共有ルーム時は先頭の空き白紙ページ（p.1）と既存ページ（p.2〜p.(N+1)）を1つの本として管理する。
+ * 共有ルーム時は既存ページ（p.1〜p.N）と末尾の空き白紙ページ（p.(N+1)）を1つの本として管理する。
  */
 export function RakugakiApp({
   room,
@@ -98,6 +103,7 @@ export function RakugakiApp({
   onLeaveRoom,
   onReactionCreated,
   onReactionDeleted,
+  onRoomUpdated,
 }: RakugakiAppProps) {
   const isFreeCanvas = room?.isFreeCanvas ?? true;
 
@@ -180,7 +186,7 @@ export function RakugakiApp({
       const recordParts = normalizePageParts(record.parts, record.strokes);
       return {
         id: record.id,
-        pageNumber: unloadedOlderCount + index + 2,
+        pageNumber: unloadedOlderCount + index + 1,
         name: record.authorName,
         isSelf,
         accentClass: getAuthorAccentClass(record.authorName, isSelf),
@@ -259,12 +265,12 @@ export function RakugakiApp({
 
   const activeSlotIndex =
     bookPages.length === 0 || pageCursor.kind === "blank"
-      ? 0
-      : Math.min(Math.max(0, pageCursor.index), bookPages.length - 1) + 1;
+      ? bookPages.length
+      : Math.min(Math.max(0, pageCursor.index), bookPages.length - 1);
 
   const currentDisplayedPage =
-    !isFreeCanvas && activeSlotIndex > 0
-      ? (pages[activeSlotIndex - 1] ?? null)
+    !isFreeCanvas && activeSlotIndex < pages.length
+      ? (pages[activeSlotIndex] ?? null)
       : null;
   const currentDisplayedPageId = currentDisplayedPage?.id ?? null;
   const currentDisplayedPageCreatedAt = currentDisplayedPage?.createdAt;
@@ -288,7 +294,7 @@ export function RakugakiApp({
 
     const clampedIndex = Math.min(Math.max(0, nextIndex), bookPages.length);
     const wasBlank = bookPages.length === 0 || pageCursor.kind === "blank";
-    const willBeBlank = bookPages.length === 0 || clampedIndex === 0;
+    const willBeBlank = bookPages.length === 0 || clampedIndex === bookPages.length;
 
     if (wasBlank && !willBeBlank) {
       playback.stop();
@@ -311,7 +317,7 @@ export function RakugakiApp({
     if (willBeBlank) {
       setPageCursor({ kind: "blank" });
     } else {
-      setPageCursor({ kind: "artwork", index: clampedIndex - 1 });
+      setPageCursor({ kind: "artwork", index: clampedIndex });
     }
   };
 
@@ -477,8 +483,6 @@ export function RakugakiApp({
             : prev,
         );
       }
-    } else if (options?.moveToPrevious && !hasMoreOlder) {
-      setPageCursor({ kind: "blank" });
     }
   };
 
@@ -555,6 +559,7 @@ export function RakugakiApp({
       <BookPageView
         roomName={room?.name ?? "らくがき絵本"}
         roomCode={room?.code}
+        roomCover={room?.cover}
         pages={bookPages}
         totalPageCount={effectiveTotalPageCount}
         hasMoreOlder={hasMoreOlder}
@@ -574,6 +579,14 @@ export function RakugakiApp({
         onSelectSlot={handleSelectSlot}
         onDeletePage={handleDeletePage}
         onLeaveRoom={onLeaveRoom}
+        onCoverUpdated={
+          onRoomUpdated
+            ? (updatedRoom) => {
+                onRoomUpdated(updatedRoom);
+                setNoticeMessage("本の表紙を更新しました。");
+              }
+            : undefined
+        }
         reactionControls={{
           presets: pageReactions.presets,
           myPageReactions: pageReactions.myPageReactions,
@@ -636,7 +649,7 @@ export function RakugakiApp({
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col overflow-x-clip px-4 py-2.5 sm:border-l sm:border-[#E6DDD0]/80 sm:px-7 sm:py-3">
+    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col overflow-x-clip px-4 py-2.5 sm:px-7 sm:py-3">
       <SessionHeader
         phase={session.phase}
         remainingMs={session.remainingMs}
@@ -688,7 +701,7 @@ export function RakugakiApp({
             </span>
           </div>
 
-          <div className="flex min-h-0 flex-1 items-center justify-center py-2 sm:py-2.5">
+          <div className="flex min-h-0 flex-1 items-center justify-center px-1.5 py-2 sm:py-2.5">
             <PageComposeStage
               parts={parts}
               selectedPartId={selectedPartId}
@@ -719,7 +732,7 @@ export function RakugakiApp({
         </>
       ) : (
         <>
-          <div className="flex min-h-0 flex-1 items-center justify-center py-2 sm:py-2.5">
+          <div className="flex min-h-0 flex-1 items-center justify-center px-1.5 py-2 sm:py-2.5">
             <DrawingCanvas
               phase={session.phase}
               strokes={session.strokes}

@@ -60,7 +60,7 @@ export function ConfirmDialog({
   const confirmButtonClass =
     tone === "danger"
       ? "bg-[#C45230] text-white hover:bg-[#AA4324]"
-      : "bg-[#D97757] text-white hover:bg-[#C96747]";
+      : "bg-accent text-white hover:bg-accent-strong";
 
   return (
     <div
@@ -76,7 +76,7 @@ export function ConfirmDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
-        className="w-full max-w-sm rounded-2xl border border-[#E6DDD0] bg-[#FFFDF9] p-5 text-[#3D352E] shadow-xl"
+        className="w-full max-w-sm rounded-2xl border border-line bg-paper p-5 text-ink shadow-xl"
       >
         <div className="space-y-2">
           <h2 id={titleId} className="text-base font-bold leading-snug">
@@ -84,14 +84,14 @@ export function ConfirmDialog({
           </h2>
 
           {targetSummary && (
-            <div className="rounded-xl bg-[#FAF6F0] px-3 py-2 text-xs font-bold text-[#5E5348]">
+            <div className="rounded-xl border border-line bg-paper-warm/70 px-3 py-2 text-xs font-bold text-ink-soft">
               {targetSummary}
             </div>
           )}
 
           <p
             id={descriptionId}
-            className="text-xs leading-relaxed text-[#6E6256] sm:text-[13px]"
+            className="text-xs leading-relaxed text-ink-soft sm:text-[13px]"
           >
             {description}
           </p>
@@ -116,7 +116,7 @@ export function ConfirmDialog({
             type="button"
             onClick={onCancel}
             disabled={isProcessing}
-            className="min-h-11 w-full rounded-full bg-[#EFE7DA] px-4 py-2.5 text-xs font-bold text-[#5E5348] transition hover:bg-[#E7DAC7] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:text-sm"
+            className="min-h-11 w-full rounded-xl border border-line bg-paper px-4 py-2.5 text-xs font-bold text-ink-soft transition hover:border-line-strong hover:bg-paper-warm hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:text-sm"
           >
             {cancelLabel}
           </button>
@@ -125,7 +125,7 @@ export function ConfirmDialog({
             type="button"
             onClick={onConfirm}
             disabled={isProcessing}
-            className={`min-h-11 w-full rounded-full px-5 py-2.5 text-xs font-bold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:text-sm ${confirmButtonClass}`}
+            className={`min-h-11 w-full rounded-xl px-5 py-2.5 text-xs font-bold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:text-sm ${confirmButtonClass}`}
           >
             {isProcessing ? processingLabel : confirmLabel}
           </button>

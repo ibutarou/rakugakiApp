@@ -39,6 +39,7 @@ export interface UseRoomDetailReturn {
   removePage: (pageId: string) => void;
   appendReaction: (pageId: string, reaction: PageReactionRecord) => void;
   removeReaction: (pageId: string, reactionId: string) => void;
+  updateRoomSummary: (nextRoom: RoomSummary) => void;
 }
 
 function toDetailError(err: unknown): RoomDetailErrorState {
@@ -341,6 +342,10 @@ export function useRoomDetail(
     );
   }, []);
 
+  const updateRoomSummary = useCallback((nextRoom: RoomSummary) => {
+    setRoom(nextRoom);
+  }, []);
+
   return {
     room,
     pages,
@@ -357,5 +362,6 @@ export function useRoomDetail(
     removePage,
     appendReaction,
     removeReaction,
+    updateRoomSummary,
   };
 }

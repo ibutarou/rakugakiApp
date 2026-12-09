@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { connection, NextRequest, NextResponse } from "next/server";
+import { pickRandomBookCoverColor } from "@/constants/bookCover";
 import { DEFAULT_ROOM_TTL_HOURS } from "@/constants/rooms";
 import {
   ensureSchema,
@@ -8,6 +9,7 @@ import {
   jsonApiError,
   mapRoomRow,
   toApiErrorResponse,
+  validateRoomCoverInput,
   type RoomRow,
 } from "@/lib/db";
 
@@ -41,6 +43,11 @@ export async function GET(request: NextRequest) {
         r.name,
         r.description,
         r.ttl_hours,
+        r.cover_color,
+        r.cover_title,
+        r.cover_style,
+        r.cover_strokes,
+        r.cover_updated_at,
         r.created_at,
         r.updated_at,
         MAX(p.created_at) AS latest_page_at,
@@ -52,10 +59,17 @@ export async function GET(request: NextRequest) {
       LIMIT ${limit}
     `) as RoomRow[];
 
-    return NextResponse.json({
-      rooms: rows.map(mapRoomRow),
-      serverTime: new Date().toISOString(),
-    });
+    return NextResponse.json(
+      {
+        rooms: rows.map(mapRoomRow),
+        serverTime: new Date().toISOString(),
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      },
+    );
   } catch (error) {
     return toApiErrorResponse(error);
   }
@@ -117,6 +131,36 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  let coverColor: string | null = null;
+  let coverTitle: string | null = null;
+  let coverStyle: string | null = null;
+  let coverStrokesJson: string | null = null;
+  let hasInitialCover = false;
+
+  if (input.cover !== undefined && input.cover !== null) {
+    const coverCheck = validateRoomCoverInput(input.cover);
+    if (!coverCheck.ok) {
+      return jsonApiError(
+        coverCheck.tooLarge ? 413 : 400,
+        coverCheck.tooLarge ? "PAYLOAD_TOO_LARGE" : "VALIDATION_ERROR",
+        coverCheck.message,
+      );
+    }
+    coverColor = coverCheck.value.color;
+    coverTitle = coverCheck.value.title;
+    coverStyle = coverCheck.value.style;
+    coverStrokesJson =
+      coverCheck.value.strokes && coverCheck.value.strokes.length > 0
+        ? JSON.stringify(coverCheck.value.strokes)
+        : null;
+    hasInitialCover = coverCheck.value.hasAnyField;
+  }
+
+  if (coverColor === null) {
+    coverColor = pickRandomBookCoverColor();
+    hasInitialCover = true;
+  }
+
   try {
     const sql = getSql();
     await ensureSchema();
@@ -127,9 +171,45 @@ export async function POST(request: NextRequest) {
 
       try {
         const inserted = (await sql`
-          INSERT INTO rooms (id, code, name, description, ttl_hours)
-          VALUES (${id}, ${code}, ${name}, ${description}, ${ttlHours})
-          RETURNING id, code, name, description, ttl_hours, created_at, updated_at, NULL::timestamptz AS latest_page_at, 0::int AS active_page_count
+          INSERT INTO rooms (
+            id,
+            code,
+            name,
+            description,
+            ttl_hours,
+            cover_color,
+            cover_title,
+            cover_style,
+            cover_strokes,
+            cover_updated_at
+          )
+          VALUES (
+            ${id},
+            ${code},
+            ${name},
+            ${description},
+            ${ttlHours},
+            ${coverColor},
+            ${coverTitle},
+            ${coverStyle},
+            ${coverStrokesJson}::jsonb,
+            ${hasInitialCover ? new Date().toISOString() : null}
+          )
+          RETURNING
+            id,
+            code,
+            name,
+            description,
+            ttl_hours,
+            cover_color,
+            cover_title,
+            cover_style,
+            cover_strokes,
+            cover_updated_at,
+            created_at,
+            updated_at,
+            NULL::timestamptz AS latest_page_at,
+            0::int AS active_page_count
         `) as RoomRow[];
 
         return NextResponse.json(
